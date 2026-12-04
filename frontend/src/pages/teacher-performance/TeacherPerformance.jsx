@@ -238,6 +238,10 @@ const TeacherPerformance = () => {
       toast.error('You do not have permission to import teachers.');
       return;
     }
+    if (file.size > 10 * 1024 * 1024) {
+      toast.error('Import files must be 10 MB or smaller.');
+      return;
+    }
     setImporting(true);
     try {
       const ext = file.name.split('.').pop()?.toLowerCase();
@@ -245,14 +249,25 @@ const TeacherPerformance = () => {
       if (ext === 'csv') {
         const text = await file.text();
         rows = parseCsv(text);
-      } else if (ext === 'xlsx' || ext === 'xls') {
+      } else if (ext === 'xlsx') {
         const data = await file.arrayBuffer();
-        const XLSX = await import('xlsx');
-        const workbook = XLSX.read(data, { type: 'array' });
-        const sheet = workbook.Sheets[workbook.SheetNames[0]];
-        rows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+        const { default: ExcelJS } = await import('exceljs');
+        const workbook = new ExcelJS.Workbook();
+        await workbook.xlsx.load(data);
+        const sheet = workbook.worksheets[0];
+        if (!sheet) throw new Error('The workbook contains no worksheets.');
+        const headers = sheet.getRow(1).values.slice(1)
+          .map((header) => String(header ?? '').trim());
+        sheet.eachRow((row, rowNumber) => {
+          if (rowNumber === 1) return;
+          const sourceRow = {};
+          headers.forEach((header, index) => {
+            if (header) sourceRow[header] = row.getCell(index + 1).text;
+          });
+          if (Object.values(sourceRow).some((value) => value !== '')) rows.push(sourceRow);
+        });
       } else {
-        toast.error('Unsupported file type. Use CSV or Excel.');
+        toast.error('Unsupported file type. Use CSV or an .xlsx workbook.');
         setImporting(false);
         return;
       }
@@ -308,7 +323,7 @@ const TeacherPerformance = () => {
           <button className="btn btn-primary" onClick={openAdd} disabled={!canEditTeachers} title={!canEditTeachers ? 'You do not have permission to add teachers' : ''}><MdPersonAdd /> Add Teacher</button>
           <button className="btn btn-secondary" onClick={handleExportCsv}><MdDownload /> Export CSV</button>
           <button className="btn btn-danger" onClick={() => fileInputRef.current?.click()} disabled={importing || !canEditTeachers} title={!canEditTeachers ? 'You do not have permission to import teachers' : ''}>{importing ? 'Importing...' : <><MdUpload /> Import</>}</button>
-          <input ref={fileInputRef} type="file" accept=".csv,.xlsx,.xls" style={{ display: 'none' }} onChange={handleFileChange} />
+          <input ref={fileInputRef} type="file" accept=".csv,.xlsx" style={{ display: 'none' }} onChange={handleFileChange} />
         </div>
       </div>
 

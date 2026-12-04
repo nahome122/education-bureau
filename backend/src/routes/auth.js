@@ -3,6 +3,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { body } = require('express-validator');
 const { pool, dbError } = require('../config/database');
+const { jwtSecret } = require('../config/jwtSecret');
 const { authenticate } = require('../middleware/auth');
 const validate = require('../middleware/validate');
 
@@ -66,7 +67,7 @@ const generateToken = (user) => {
       employee_id: user.employee_id,
       employee_code: user.employee_code,
     },
-    process.env.JWT_SECRET || 'dev-secret',
+    jwtSecret,
     { expiresIn: process.env.JWT_EXPIRES_IN || '8h' }
   );
 };
@@ -286,7 +287,9 @@ router.put(
           role_label:  updated.role_label,
           school_id:   updated.school_id,
           school_name: updated.school_name,
-          permissions: JSON.parse(updated.permissions || '[]'),
+          permissions: Array.isArray(updated.permissions)
+            ? updated.permissions
+            : JSON.parse(updated.permissions || '[]'),
           permission_matrix: typeof updated.permission_matrix === 'string'
             ? JSON.parse(updated.permission_matrix)
             : updated.permission_matrix || null,
@@ -458,7 +461,9 @@ router.put(
           role_label:  updated.role_label,
           school_id:   updated.school_id,
           school_name: updated.school_name,
-          permissions: JSON.parse(updated.permissions || '[]'),
+          permissions: Array.isArray(updated.permissions)
+            ? updated.permissions
+            : JSON.parse(updated.permissions || '[]'),
           user_source: 'system',
         },
       });

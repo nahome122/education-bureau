@@ -109,6 +109,15 @@ app.use((err, req, res, next) => {
     'ECONNREFUSED':           { status: 503, message: 'Cannot connect to MySQL — make sure XAMPP is running.' },
     'ETIMEDOUT':              { status: 503, message: 'Database connection timed out.' },
     'PROTOCOL_CONNECTION_LOST': { status: 503, message: 'Database connection lost.' },
+    '23505': { status: 409, message: 'Duplicate entry — a record with this value already exists.' },
+    '23503': { status: 409, message: 'Cannot modify this record because related data uses it.' },
+    '23502': { status: 422, message: 'A required database value is missing.' },
+    '42P01': { status: 500, message: 'Database table does not exist — apply the Supabase schema.' },
+    '42703': { status: 500, message: 'Unknown column in database query.' },
+    '28P01': { status: 503, message: 'Database authentication failed — check Supabase connection settings.' },
+    '08000': { status: 503, message: 'Database connection failed.' },
+    '08006': { status: 503, message: 'Database connection was lost.' },
+    '53300': { status: 503, message: 'Database connection limit reached. Use the Supabase pooler.' },
   };
 
   const code = err.code || '';
@@ -136,11 +145,21 @@ app.use((err, req, res, next) => {
   });
 });
 
-// ─── Start ────────────────────────────────────────────────────────────────────
-const PORT = process.env.PORT || 5000;
-testConnection().then(() => {
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`🚀  Server running on http://0.0.0.0:${PORT}`);
-    console.log(`📱  Access from other devices: http://<your-ip>:${PORT}`);
+const startServer = async () => {
+  await testConnection();
+  const port = process.env.PORT || 5000;
+  return app.listen(port, '0.0.0.0', () => {
+    console.log(`🚀  Server running on http://0.0.0.0:${port}`);
+    console.log(`📱  Access from other devices: http://<your-ip>:${port}`);
   });
-});
+};
+
+if (require.main === module) {
+  startServer().catch((error) => {
+    console.error('❌  Server startup failed:', error.message);
+    process.exitCode = 1;
+  });
+}
+
+module.exports = app;
+module.exports.startServer = startServer;

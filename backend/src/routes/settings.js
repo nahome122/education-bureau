@@ -14,7 +14,7 @@ router.get('/database', authenticate, async (req, res) => {
     const [[{ tableCount }]] = await pool.query(
       `SELECT COUNT(*) AS tableCount
        FROM information_schema.TABLES
-       WHERE TABLE_SCHEMA = DATABASE()`
+       WHERE table_schema = current_schema()`
     );
 
     return res.json({

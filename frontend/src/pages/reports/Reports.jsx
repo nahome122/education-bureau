@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { MdDownload, MdRefresh, MdBarChart, MdUploadFile, MdHistory } from 'react-icons/md';
 import toast from 'react-hot-toast';
-import * as XLSX from 'xlsx';
 import {
   Chart as ChartJS, CategoryScale, LinearScale,
   BarElement, LineElement, PointElement, ArcElement, Tooltip, Legend, Filler
@@ -12,16 +11,22 @@ import {
   getReportsDashboard, getSchoolReports, getSchoolReport, getSchoolReportEvents,
   submitSchoolReport, resubmitSchoolReport, reviewSchoolReport, downloadSchoolReportAttachment,
 } from '../../utils/apiCall';
+import { downloadExcelWorkbook } from '../../utils/downloadExcel';
 import './Reports.css';
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, LineElement, PointElement, ArcElement, Tooltip, Legend, Filler);
 
-const exportReport = (dash) => {
-  const workbook = XLSX.utils.book_new();
-  const addSheet = (name, rows, widths) => {
-    const worksheet = XLSX.utils.json_to_sheet(rows);
-    worksheet['!cols'] = widths.map((wch) => ({ wch }));
-    XLSX.utils.book_append_sheet(workbook, worksheet, name);
+const exportReport = async (dash) => {
+  const { default: ExcelJS } = await import('exceljs');
+  const workbook = new ExcelJS.Workbook();
+  const addSheet = (name, rows, columns, widths) => {
+    const worksheet = workbook.addWorksheet(name);
+    worksheet.columns = columns.map((column, index) => ({
+      header: column,
+      key: column,
+      width: widths[index],
+    }));
+    worksheet.addRows(rows);
   };
 
   addSheet('Summary', [
@@ -33,15 +38,18 @@ const exportReport = (dash) => {
     { Metric: 'Inactive Users', Value: dash.inactiveUsers ?? 0 },
     { Metric: 'Present Today', Value: dash.presentToday ?? 0 },
     { Metric: 'Absent Today', Value: dash.absentToday ?? 0 },
-  ], [24, 16]);
+  ], ['Metric', 'Value'], [24, 16]);
 
   addSheet('Monthly Attendance', (dash.monthly || []).map((month) => ({
     Month: month.month,
     Present: month.present,
     Total: month.total,
-  })), [22, 14, 14]);
+  })), ['Month', 'Present', 'Total'], [22, 14, 14]);
 
-  XLSX.writeFile(workbook, `Education_Report_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  await downloadExcelWorkbook(
+    workbook,
+    `Education_Report_${new Date().toISOString().slice(0, 10)}.xlsx`
+  );
 };
 
 const Reports = () => {
@@ -168,10 +176,10 @@ const Reports = () => {
     }
   };
 
-  const handleExport = () => {
+  const handleExport = async () => {
     if (!dash) return;
     try {
-      exportReport(dash);
+      await exportReport(dash);
       toast.success('Report exported to Excel.');
     } catch {
       toast.error('Could not export the report. Please try again.');

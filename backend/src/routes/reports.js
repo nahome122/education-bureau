@@ -60,15 +60,25 @@ router.get('/dashboard', authenticate, requireSchoolManagerAssignment, async (re
     );
 
     // Monthly attendance for chart (last 6 months)
-    const [monthly] = await pool.query(`
-      SELECT DATE_FORMAT(a.date, '%b %Y') AS month,
+    const cutoffDate = new Date();
+    cutoffDate.setUTCMonth(cutoffDate.getUTCMonth() - 6);
+    const [monthlyRows] = await pool.query(`
+      SELECT EXTRACT(YEAR FROM a.date) AS year,
+             EXTRACT(MONTH FROM a.date) AS month_number,
              COUNT(*) AS total,
-             SUM(a.status = 'Present') AS present
+             SUM(CASE WHEN a.status = 'Present' THEN 1 ELSE 0 END) AS present
       ${attendanceJoin}
-      WHERE a.date >= DATE_SUB(CURDATE(), INTERVAL 6 MONTH)${attendanceScope}
-      GROUP BY DATE_FORMAT(a.date, '%Y-%m')
-      ORDER BY MIN(a.date)
-    `, assignedSchool ? [assignedSchool, assignedSchool] : []);
+      WHERE a.date >= ?${attendanceScope}
+      GROUP BY EXTRACT(YEAR FROM a.date), EXTRACT(MONTH FROM a.date)
+      ORDER BY EXTRACT(YEAR FROM a.date), EXTRACT(MONTH FROM a.date)
+    `, attendanceParams([cutoffDate.toISOString().split('T')[0]]));
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const monthly = monthlyRows.map(({ year, month_number, total, present }) => ({
+      month: `${monthNames[Number(month_number) - 1]} ${Number(year)}`,
+      total: Number(total),
+      present: Number(present),
+    }));
 
     // Recent login logs
     const [recentLogins] = assignedSchool ? [[]] : await pool.query(`

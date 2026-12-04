@@ -24,7 +24,7 @@ router.get('/attendance', authenticate, async (req, res) => {
 
   try {
     const [rows] = await pool.query(
-      `SELECT DATE_FORMAT(date, '%Y-%m-%d') AS date, status, check_in, check_out, note
+      `SELECT date, status, check_in, check_out, note
        FROM attendance
        WHERE employee_type = ? AND employee_id = ?
          AND date >= ? AND date < ? AND date <= ?

@@ -4,9 +4,13 @@
   "description": "Teacher & Staff Management System - Backend API",
   "type": "commonjs",
   "main": "index.js",
+  "engines": {
+    "node": ">=20.19.0"
+  },
   "scripts": {
     "start": "node index.js",
     "dev": "nodemon src/index.js",
+    "test": "node --test",
     "db:setup": "node src/scripts/setupDb.js",
     "db:migrate-employee-transfers": "node src/scripts/migrate_employee_transfers.js",
     "db:migrate-user-permissions": "node src/scripts/migrate_user_permissions.js",
@@ -15,20 +19,23 @@
     "db:migrate-remove-viewer": "node src/scripts/migrate_remove_viewer.js",
     "db:migrate-transfer-history-clear": "node src/scripts/migrate_transfer_history_clear.js",
     "db:migrate-attendance-school": "node src/scripts/migrate_attendance_school.js",
-    "db:remove-audit-logs": "node src/scripts/migrate_remove_audit_logs.js"
+    "db:remove-audit-logs": "node src/scripts/migrate_remove_audit_logs.js",
+    "db:migrate-supabase": "node src/scripts/migrate_mysql_to_supabase.js"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
     "bcryptjs": "2.4.3",
     "cors": "2.8.5",
     "dotenv": "16.4.5",
-    "express": "4.19.2",
+    "express": "^4.22.3",
     "express-rate-limit": "7.3.1",
-    "express-validator": "7.1.0",
+    "express-validator": "^7.3.2",
     "helmet": "7.1.0",
     "jsonwebtoken": "9.0.2",
-    "multer": "^2.0.2",
-    "morgan": "1.10.0",
-    "mysql2": "3.9.7",
+    "morgan": "^1.12.1",
+    "multer": "^2.5.0",
+    "mysql2": "^3.26.1",
+    "pg": "^8.23.1",
     "xss": "1.0.15"
   },
   "devDependencies": {

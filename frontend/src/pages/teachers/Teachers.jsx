@@ -128,7 +128,7 @@ const Teachers = () => {
       if (isEmployee) params._emp_code = user.emp_code;
       const { data } = await getTeachers(params);
       if (data.success && data.data.length > 0) {
-        exportTeachersExcel(data.data);
+        await exportTeachersExcel(data.data);
         toast.success(`Exported ${data.data.length} teacher(s) to Excel.`);
       } else { toast.error('No teachers to export.'); }
     } catch { toast.error('Failed to export teachers.'); }

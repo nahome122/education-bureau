@@ -5,6 +5,15 @@
  * - Detailed error logging for every connection failure
  */
 require('dotenv').config();
+
+const postgresUrl = process.env.SUPABASE_DB_URL ||
+  (process.env.DATABASE_URL && /^postgres(?:ql)?:\/\//i.test(process.env.DATABASE_URL)
+    ? process.env.DATABASE_URL
+    : null);
+
+if (postgresUrl) {
+  module.exports = require('./postgres');
+} else {
 const mysql = require('mysql2/promise');
 
 // ── Parse optional DATABASE_URL ─────────────────────────────────────────────
@@ -160,4 +169,5 @@ const testConnection = async () => {
   }
 };
 
-module.exports = { pool, testConnection, dbError, connectionLimit };
+module.exports = { pool, testConnection, dbError, connectionLimit, isPostgres: false };
+}

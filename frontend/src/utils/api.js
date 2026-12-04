@@ -38,7 +38,7 @@ api.interceptors.response.use(
       const isTimeout = error.code === 'ECONNABORTED';
       const msg = isTimeout
         ? 'Request timed out — the server may be overloaded.'
-        : 'Cannot reach the server — make sure XAMPP MySQL and the Node server are running.';
+        : 'Cannot reach the API server — check the deployment or local backend.';
       if (!error.config?.suppressNetworkToast) {
         toast.error(msg, { id: 'network-error', duration: 5000 });
       }

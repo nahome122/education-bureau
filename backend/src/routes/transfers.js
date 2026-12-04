@@ -1,5 +1,5 @@
 const router = require('express').Router();
-const { pool, dbError } = require('../config/database');
+const { pool, dbError, isPostgres } = require('../config/database');
 const { authenticate, authorize } = require('../middleware/auth');
 
 const ADMIN = 'Administrator';
@@ -256,7 +256,8 @@ router.patch('/:id/status', authenticate, authorize(ADMIN), async (req, res) => 
 
     await connection.query(
       `UPDATE transfers SET status = ?, notes = ?, approved_by = ?,
-       approved_date = IF(? = 'Approved', CURDATE(), NULL), updated_at = NOW() WHERE id = ?`,
+       approved_date = CASE WHEN ? = 'Approved' THEN CURRENT_DATE ELSE NULL END,
+       updated_at = NOW() WHERE id = ?`,
       [status, decisionNotes, req.user.id, status, req.params.id]
     );
     await connection.commit();
@@ -292,12 +293,17 @@ router.delete('/my-history', authenticate, async (req, res) => {
           OR (requested_employee_type IS NULL AND employee_type = ? AND ${employeeColumn} = ?)`,
       [type, employeeId, type, employeeId]
     );
+    const upsertClearedHistory = isPostgres
+      ? `ON CONFLICT (employee_type, employee_id) DO UPDATE SET
+         cleared_through_id = GREATEST(employee_transfer_history_clears.cleared_through_id, EXCLUDED.cleared_through_id),
+         cleared_at = CURRENT_TIMESTAMP`
+      : `ON DUPLICATE KEY UPDATE
+         cleared_through_id = GREATEST(cleared_through_id, VALUES(cleared_through_id)),
+         cleared_at = CURRENT_TIMESTAMP`;
     await pool.query(
       `INSERT INTO employee_transfer_history_clears (employee_type, employee_id, cleared_through_id)
        VALUES (?, ?, ?)
-       ON DUPLICATE KEY UPDATE
-         cleared_through_id = GREATEST(cleared_through_id, VALUES(cleared_through_id)),
-         cleared_at = CURRENT_TIMESTAMP`,
+       ${upsertClearedHistory}`,
       [type, employeeId, clearedThroughId]
     );
     return res.json({

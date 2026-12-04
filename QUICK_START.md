@@ -50,4 +50,6 @@ Open `http://localhost:5173`. Vite proxies `/api` to
 environment to override the local proxy target, or set `VITE_API_URL` to use a
 direct API URL.
 
-See [README.md](./README.md) for deployment and environment-variable guidance.
+Local development uses MySQL by default. For the Supabase PostgreSQL and
+two-project Vercel deployment, including existing MySQL data migration, follow
+the [deployment guide](./README.md#supabase-and-vercel).

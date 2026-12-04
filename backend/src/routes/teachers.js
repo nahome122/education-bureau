@@ -43,7 +43,10 @@ router.get('/', authenticate, requireSchoolManagerAssignment, async (req, res) =
     params.push(limit, offset);
 
     const [rows] = await pool.query(sql, params);
-    const data = rows.map(r => ({ ...r, subjects: JSON.parse(r.subjects || '[]') }));
+    const data = rows.map(r => ({
+      ...r,
+      subjects: Array.isArray(r.subjects) ? r.subjects : JSON.parse(r.subjects || '[]'),
+    }));
     return res.json({ success: true, data, total, page, limit });
   } catch (err) {
     const { status, message } = dbError(err);

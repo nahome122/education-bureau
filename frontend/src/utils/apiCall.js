@@ -14,6 +14,67 @@
  */
 import api from './api';
 import * as mock from './mockApi';
+import supabase from './supabaseStorage';
+
+const saveSchoolReport = async (endpoint, form) => {
+  if (!supabase) {
+    return api.post(endpoint, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 60000,
+    });
+  }
+
+  const payload = Object.fromEntries(
+    [...form.entries()].filter(([key]) => key !== 'attachment')
+  );
+  const file = form.get('attachment');
+  if (file instanceof File && file.size === 0) {
+    throw new Error('The selected report attachment is empty.');
+  }
+  if (!(file instanceof File)) {
+    return api.post(endpoint, payload);
+  }
+
+  const { data: signedUpload } = await api.post('/school-reports/upload-url', {
+    name: file.name,
+    type: file.type,
+    size: file.size,
+  });
+  const upload = signedUpload.data;
+  const { error: uploadError } = await supabase.storage
+    .from('school-reports')
+    .uploadToSignedUrl(upload.path, upload.token, file, {
+      contentType: file.type,
+      upsert: false,
+    });
+  if (uploadError) {
+    try {
+      await api.delete('/school-reports/uploads', { data: { path: upload.path } });
+    } catch (cleanupError) {
+      console.error('Report attachment cleanup failed after upload error:', cleanupError.message);
+    }
+    throw uploadError;
+  }
+
+  try {
+    return await api.post(endpoint, {
+      ...payload,
+      attachment: {
+        path: upload.path,
+        name: upload.name,
+        type: upload.type,
+        size: upload.size,
+      },
+    });
+  } catch (error) {
+    try {
+      await api.delete('/school-reports/uploads', { data: { path: upload.path } });
+    } catch (cleanupError) {
+      console.error('Pending report attachment cleanup failed:', cleanupError.message);
+    }
+    throw error;
+  }
+};
 
 // null = not yet known | true = real backend | false = mock
 let _backendUp = null;
@@ -80,14 +141,8 @@ export const clearPersonHistory = (type, id) => api.delete(`/history/${type}/${i
 export const getSchoolReports = (p = {}) => api.get(`/school-reports?${qs(p)}`);
 export const getSchoolReport = (id) => api.get(`/school-reports/${id}`);
 export const getSchoolReportEvents = (id) => api.get(`/school-reports/${id}/events`);
-export const submitSchoolReport = (form) => api.post('/school-reports', form, {
-  headers: { 'Content-Type': 'multipart/form-data' },
-  timeout: 60000,
-});
-export const resubmitSchoolReport = (id, form) => api.post(`/school-reports/${id}/resubmit`, form, {
-  headers: { 'Content-Type': 'multipart/form-data' },
-  timeout: 60000,
-});
+export const submitSchoolReport = (form) => saveSchoolReport('/school-reports', form);
+export const resubmitSchoolReport = (id, form) => saveSchoolReport(`/school-reports/${id}/resubmit`, form);
 export const reviewSchoolReport = (id, body) => api.patch(`/school-reports/${id}/review`, body);
 export const downloadSchoolReportAttachment = (id) => api.get(`/school-reports/${id}/attachment`, {
   responseType: 'blob',

@@ -1,7 +1,7 @@
 const router = require('express').Router();
 const bcrypt = require('bcryptjs');
 const { body, query } = require('express-validator');
-const { pool, dbError } = require('../config/database');
+const { pool, dbError, isPostgres } = require('../config/database');
 const { authenticate, authorize } = require('../middleware/auth');
 const validate = require('../middleware/validate');
 
@@ -173,11 +173,15 @@ router.put('/:id', authenticate, authorize(ADMIN), async (req, res) => {
 
     if (role.name === MANAGER) {
       const nextStatus = status === 'Inactive' ? 'Inactive' : 'Active';
+      const upsertAssignment = isPostgres
+        ? `ON CONFLICT (user_id) DO UPDATE SET school_id = EXCLUDED.school_id,
+           status = EXCLUDED.status, assigned_by = EXCLUDED.assigned_by, assigned_at = NOW()`
+        : `ON DUPLICATE KEY UPDATE school_id = VALUES(school_id),
+           status = VALUES(status), assigned_by = VALUES(assigned_by), assigned_at = NOW()`;
       await connection.query(
         `INSERT INTO school_manager_assignments (user_id, school_id, status, assigned_by)
          VALUES (?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE school_id = VALUES(school_id),
-           status = VALUES(status), assigned_by = VALUES(assigned_by), assigned_at = NOW()`,
+         ${upsertAssignment}`,
         [id, school_id, nextStatus, req.user.id]
       );
     } else if (existing.role_name === MANAGER) {

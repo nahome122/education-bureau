@@ -73,9 +73,9 @@ router.delete(
         counts.loginLogs = loginResult.affectedRows;
         if (targetUser.role_name === 'SchoolManager') {
           const [eventResult] = await connection.query(
-            `DELETE e FROM school_report_events e
-             JOIN school_reports r ON r.id = e.report_id
-             WHERE r.submitted_by = ?`,
+            `DELETE FROM school_report_events e
+             USING school_reports r
+             WHERE r.id = e.report_id AND r.submitted_by = ?`,
             [id]
           );
           counts.reportEvents = eventResult.affectedRows;

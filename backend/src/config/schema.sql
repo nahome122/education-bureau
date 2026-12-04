@@ -190,6 +190,14 @@ CREATE TABLE IF NOT EXISTS transfers (
   FOREIGN KEY (approved_by)    REFERENCES users(id)   ON DELETE SET NULL
 );
 
+CREATE TABLE IF NOT EXISTS employee_transfer_history_clears (
+  employee_type ENUM('teacher', 'staff') NOT NULL,
+  employee_id INT NOT NULL,
+  cleared_through_id INT NOT NULL DEFAULT 0,
+  cleared_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (employee_type, employee_id)
+) ENGINE=InnoDB;
+
 -- ============================================================
 -- Seed: Roles
 -- ============================================================

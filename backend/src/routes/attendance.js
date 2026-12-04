@@ -1,5 +1,5 @@
 const router = require('express').Router();
-const { pool, dbError } = require('../config/database');
+const { pool, dbError, isPostgres } = require('../config/database');
 const { authenticate, authorize } = require('../middleware/auth');
 const { requireSchoolManagerAssignment, schoolIdForRequest } = require('../middleware/schoolScope');
 
@@ -13,7 +13,7 @@ const hasAttendanceSchoolColumn = async () => {
   if (!attendanceSchoolColumnPromise) {
     attendanceSchoolColumnPromise = pool.query(
       `SELECT 1 FROM information_schema.COLUMNS
-       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'attendance' AND COLUMN_NAME = 'school_id'`
+       WHERE table_schema = current_schema() AND table_name = 'attendance' AND column_name = 'school_id'`
     ).then(([rows]) => rows.length > 0).catch((error) => {
       attendanceSchoolColumnPromise = null;
       throw error;
@@ -153,6 +153,9 @@ router.get('/all-schools', authenticate, authorize(ADMIN), async (req, res) => {
       schoolId ? [Number(schoolId)] : []
     );
 
+    const managerAggregate = isPostgres
+      ? "STRING_AGG(DISTINCT manager.full_name, ', ' ORDER BY manager.full_name)"
+      : "GROUP_CONCAT(DISTINCT manager.full_name ORDER BY manager.full_name SEPARATOR ', ')";
     const [schoolRows] = await pool.query(
       `SELECT s.id, s.name AS school_name,
               COALESCE(tc.total_teachers, 0) AS total_teachers,
@@ -171,11 +174,11 @@ router.get('/all-schools', authenticate, authorize(ADMIN), async (req, res) => {
        ) tc ON tc.school_id = s.id
        LEFT JOIN (
          SELECT a.school_id,
-                SUM(a.status = 'Present') AS present,
-                SUM(a.status = 'Absent') AS absent,
-                SUM(a.status = 'Late') AS late,
-                SUM(a.status = 'On Leave') AS on_leave,
-                SUM(a.status = 'Holiday') AS holidays,
+                COUNT(CASE WHEN a.status = 'Present' THEN 1 END) AS present,
+                COUNT(CASE WHEN a.status = 'Absent' THEN 1 END) AS absent,
+                COUNT(CASE WHEN a.status = 'Late' THEN 1 END) AS late,
+                COUNT(CASE WHEN a.status = 'On Leave' THEN 1 END) AS on_leave,
+                COUNT(CASE WHEN a.status = 'Holiday' THEN 1 END) AS holidays,
                 COUNT(DISTINCT CASE WHEN a.date = ? AND current_teacher.status = 'Active' THEN a.employee_id END) AS end_date_recorded_teachers,
                 MAX(a.date) AS last_attendance_date
          FROM attendance a
@@ -185,7 +188,7 @@ router.get('/all-schools', authenticate, authorize(ADMIN), async (req, res) => {
        ) ar ON ar.school_id = s.id
        LEFT JOIN (
          SELECT sma.school_id,
-                GROUP_CONCAT(DISTINCT manager.full_name ORDER BY manager.full_name SEPARATOR ', ') AS manager_name
+                ${managerAggregate} AS manager_name
          FROM school_manager_assignments sma
          JOIN users manager ON manager.id = sma.user_id AND manager.status = 'Active'
          JOIN roles manager_role ON manager_role.id = manager.role_id AND manager_role.name = 'SchoolManager'
@@ -222,10 +225,10 @@ router.get('/all-schools', authenticate, authorize(ADMIN), async (req, res) => {
 
     const [trendRows] = await pool.query(
       `SELECT a.date,
-              SUM(a.status = 'Present') AS present,
-              SUM(a.status = 'Absent') AS absent,
-              SUM(a.status = 'Late') AS late,
-              SUM(a.status = 'On Leave') AS on_leave
+              COUNT(CASE WHEN a.status = 'Present' THEN 1 END) AS present,
+              COUNT(CASE WHEN a.status = 'Absent' THEN 1 END) AS absent,
+              COUNT(CASE WHEN a.status = 'Late' THEN 1 END) AS late,
+              COUNT(CASE WHEN a.status = 'On Leave' THEN 1 END) AS on_leave
        FROM attendance a
        WHERE a.employee_type = 'teacher' AND a.date BETWEEN ? AND ?${schoolId ? ' AND a.school_id = ?' : ''}
        GROUP BY a.date ORDER BY a.date`,
@@ -363,12 +366,25 @@ router.post('/mark', authenticate, authorize(ADMIN, MANAGER, OFFICER), requireSc
             });
           }
         }
+        const attendanceUpsert = isPostgres
+          ? `ON CONFLICT (employee_id, employee_type, date) DO UPDATE SET
+               school_id=COALESCE(attendance.school_id, EXCLUDED.school_id), status=EXCLUDED.status,
+               check_in=EXCLUDED.check_in, check_out=EXCLUDED.check_out, note=EXCLUDED.note, marked_by=EXCLUDED.marked_by`
+          : `ON DUPLICATE KEY UPDATE
+               school_id=COALESCE(school_id, VALUES(school_id)), status=VALUES(status),
+               check_in=VALUES(check_in), check_out=VALUES(check_out), note=VALUES(note), marked_by=VALUES(marked_by)`;
+        const attendanceUpsertWithoutSchool = isPostgres
+          ? `ON CONFLICT (employee_id, employee_type, date) DO UPDATE SET
+               status=EXCLUDED.status, check_in=EXCLUDED.check_in,
+               check_out=EXCLUDED.check_out, note=EXCLUDED.note, marked_by=EXCLUDED.marked_by`
+          : `ON DUPLICATE KEY UPDATE
+               status=VALUES(status), check_in=VALUES(check_in),
+               check_out=VALUES(check_out), note=VALUES(note), marked_by=VALUES(marked_by)`;
         if (hasSchoolColumn) {
           await conn.query(
             `INSERT INTO attendance (employee_id, employee_type, school_id, date, status, check_in, check_out, note, marked_by)
              VALUES (?,?,?,?,?,?,?,?,?)
-             ON DUPLICATE KEY UPDATE school_id=COALESCE(school_id, VALUES(school_id)), status=VALUES(status),
-               check_in=VALUES(check_in), check_out=VALUES(check_out), note=VALUES(note), marked_by=VALUES(marked_by)`,
+             ${attendanceUpsert}`,
             [r.employee_id, employee_type, employee.school_id, date, r.status || 'Present',
              r.check_in || null, r.check_out || null, r.note || null, req.user.id]
           );
@@ -376,8 +392,7 @@ router.post('/mark', authenticate, authorize(ADMIN, MANAGER, OFFICER), requireSc
           await conn.query(
             `INSERT INTO attendance (employee_id, employee_type, date, status, check_in, check_out, note, marked_by)
              VALUES (?,?,?,?,?,?,?,?)
-             ON DUPLICATE KEY UPDATE status=VALUES(status), check_in=VALUES(check_in),
-               check_out=VALUES(check_out), note=VALUES(note), marked_by=VALUES(marked_by)`,
+             ${attendanceUpsertWithoutSchool}`,
             [r.employee_id, employee_type, date, r.status || 'Present',
              r.check_in || null, r.check_out || null, r.note || null, req.user.id]
           );

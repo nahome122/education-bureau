@@ -123,7 +123,7 @@ const Staff = () => {
       if (isEmployee) params._emp_code = user.emp_code;
       const { data } = await getStaff(params);
       if (data.success && data.data.length > 0) {
-        exportStaffExcel(data.data);
+        await exportStaffExcel(data.data);
         toast.success(`Exported ${data.data.length} staff to Excel.`);
       } else { toast.error('No staff to export.'); }
     } catch { toast.error('Failed to export.'); }

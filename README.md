@@ -9,7 +9,7 @@
 | Layer    | Technology |
 |----------|------------|
 | Frontend | React 19, Vite, React Router v7, Chart.js, React Hot Toast |
-| Backend  | Node.js, Express 4, MySQL 8, JWT, bcrypt |
+| Backend  | Node.js, Express 4, MySQL 8 (local), Supabase PostgreSQL (deployment), JWT, bcrypt |
 | Auth     | JWT (8h expiry) + bcrypt (rounds: 12) |
 | Security | Helmet, CORS, Rate Limiting, Input Validation, XSS Protection |
 
@@ -96,29 +96,48 @@ npm run dev
 
 ## Deployment
 
-### Frontend on Vercel
+### Supabase and Vercel
 
-- Set the project root directory to `frontend`.
-- Use `npm install` as the install command, `npm run build` as the build
-  command, and `dist` as the output directory.
-- Set `VITE_API_URL` to the deployed backend origin followed by `/api`, for
-  example `https://your-api.example.com/api`.
+The deployed backend uses Supabase PostgreSQL and private Supabase Storage.
+The existing application JWT authentication remains in place; Supabase Auth is
+not required. Local development continues to use MySQL unless
+`SUPABASE_DB_URL` is configured.
 
-### Backend on Railway or Render
+1. In Supabase, open **SQL Editor**, run [`supabase/schema.sql`](./supabase/schema.sql),
+   and copy the project's database connection string from **Connect**. Use the
+   transaction pooler connection string for Vercel.
+2. Back up the local MySQL database. Copy `backend/.env.example` to
+   `backend/.env`, fill in the existing MySQL connection values plus
+   `SUPABASE_DB_URL`, `SUPABASE_URL`, and `SUPABASE_SERVICE_ROLE_KEY`, then run:
 
-- Set the service root directory to `backend`, with `npm install` as the
-  install command and `npm start` as the start command.
-- Configure the database and JWT environment variables from
-  `backend/.env.example` in the hosting provider's environment settings. Do not
-  upload `.env` files or commit real credentials.
-- Set `CLIENT_URL` to the Vercel frontend origin. Multiple allowed origins can
-  be comma-separated.
-- Provide `DATABASE_URL` if the provider supplies a MySQL URL, or set the
-  individual `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, and `DB_NAME`
-  variables.
-- Configure `REPORT_UPLOAD_DIR` to a persistent private disk directory for
-  report attachments. On Render, attach a persistent disk and use its mount
-  path; on Railway, use a persistent volume. Do not use a public/static folder.
+   ```powershell
+   cd backend
+   npm install
+   npm run db:migrate-supabase
+   ```
+
+   The migration copies existing application records and private report
+   attachments without deleting the MySQL source. It can be rerun to continue
+   after a partial failure. Review the copied row counts before switching
+   production traffic.
+3. Create a Vercel project for the frontend with **Root Directory** `frontend`,
+   **Build Command** `npm run build`, and **Output Directory** `dist`.
+   Set `VITE_API_URL` to the backend Vercel URL ending in `/api`,
+   `VITE_SUPABASE_URL` to the Supabase project URL, and
+   `VITE_SUPABASE_ANON_KEY` to its public anon/publishable key.
+4. Create a second Vercel project for the API with **Root Directory** `backend`.
+   Configure `SUPABASE_DB_URL` (Supabase transaction pooler URL),
+   `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `JWT_SECRET`,
+   `SUPABASE_REPORT_BUCKET=school-reports`, `DB_POOL_SIZE=2`, and
+   `CLIENT_URL` set to the frontend's Vercel origin. Set the same values for
+   Production, Preview, and Development as appropriate, then deploy both
+   projects.
+
+Keep the Supabase service-role key and database URL only in backend/Vercel
+environment settings. Never put them in `frontend/.env`, `VITE_*` variables, or
+source control. Use a unique `JWT_SECRET` of at least 32 characters. The
+`SUPABASE_REPORT_BUCKET` is private and enforces a 10 MB file limit; report
+files use signed uploads rather than passing through Vercel functions.
 
 
 ---
