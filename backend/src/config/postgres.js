@@ -3,6 +3,7 @@ const { Pool, types } = require('pg');
 const { toPostgresSql } = require('./postgresSql');
 const { resolvePostgresSsl } = require('./postgresTls');
 const { getCredentialSchemaGaps, assertProductionSchemaReady } = require('./schemaReadiness');
+const { getPoolConnectionString } = require('./postgresConnectionString');
 
 const databaseUrl = process.env.SUPABASE_DB_URL ||
   (process.env.DATABASE_URL && /^postgres(?:ql)?:\/\//i.test(process.env.DATABASE_URL)
@@ -12,6 +13,11 @@ const databaseUrl = process.env.SUPABASE_DB_URL ||
 if (!databaseUrl) {
   throw new Error('Set SUPABASE_DB_URL to a PostgreSQL connection string.');
 }
+
+const poolConnectionString = getPoolConnectionString(
+  databaseUrl,
+  process.env.VERCEL_ENV
+);
 
 types.setTypeParser(20, (value) => {
   const parsed = Number(value);
@@ -25,7 +31,7 @@ const connectionLimit = Number.isInteger(configuredPoolSize) && configuredPoolSi
   ? configuredPoolSize
   : 2;
 const pgPool = new Pool({
-  connectionString: databaseUrl,
+  connectionString: poolConnectionString,
   max: connectionLimit,
   idleTimeoutMillis: 10_000,
   connectionTimeoutMillis: 10_000,

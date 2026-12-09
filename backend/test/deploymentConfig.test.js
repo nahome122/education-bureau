@@ -44,6 +44,20 @@ test('production requires PostgreSQL configuration instead of falling back to My
   });
 });
 
+test('Preview rejects a non-staging SUPABASE_DB_URL before creating the pool', () => {
+  withEnvironment({
+    NODE_ENV: 'production',
+    VERCEL_ENV: 'preview',
+    SUPABASE_DB_URL: 'postgresql://preview_user:fake-preview-password@base:6543/postgres',
+    DATABASE_URL: 'postgresql://preview_user:fake-preview-password@aws-1-eu-west-1.pooler.supabase.com:6543/postgres',
+  }, () => {
+    assertModuleFails(
+      '../src/config/postgres',
+      /Invalid PostgreSQL connection configuration/
+    );
+  });
+});
+
 test('production requires Supabase Storage configuration', () => {
   withEnvironment({
     NODE_ENV: 'production',
