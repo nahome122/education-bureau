@@ -69,7 +69,7 @@ app.use('/api/history',      require('./routes/history'));
 app.use('/api/settings',     require('./routes/settings'));
 
 // Health check
-app.get('/api/health', (req, res) => res.json({ status: 'ok', timestamp: new Date() }));
+app.get('/api/health', (req, res) => res.json({ success: true, status: 'ok', timestamp: new Date() }));
 
 // ─── Serve React SPA in production ───────────────────────────────────────────
 if (isProd && fs.existsSync(clientDist)) {

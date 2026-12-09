@@ -10,11 +10,14 @@ const resolvePostgresSsl = (sslMode, nodeEnv, rootCertificate) => {
     return false;
   }
 
-  if (typeof rootCertificate === 'string' && rootCertificate.trim()) {
-    return {
-      ca: rootCertificate.trim(),
-      rejectUnauthorized: true,
-    };
+  if (typeof rootCertificate === 'string') {
+    const normalizedCertificate = rootCertificate.replace(/\\r\\n|\\n|\r\n/g, '\n').trim();
+    if (normalizedCertificate) {
+      return {
+        ca: normalizedCertificate,
+        rejectUnauthorized: true,
+      };
+    }
   }
 
   return true;
