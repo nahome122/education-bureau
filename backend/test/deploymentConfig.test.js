@@ -122,4 +122,10 @@ test('Vercel does not schedule pending-upload cleanup without authorization', ()
 
   assert.equal(config.crons, undefined);
   assert.equal(config.functions['api/[...path].js'].maxDuration, 30);
+  assert.deepEqual(config.rewrites, [
+    {
+      source: '/api/(.*)',
+      destination: '/api/[...path].js',
+    },
+  ]);
 });
