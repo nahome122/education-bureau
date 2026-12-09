@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 
@@ -7,28 +7,34 @@ import { ThemeProvider } from './context/ThemeContext';
 import AppLayout from './components/layout/AppLayout';
 import EmployeeLayout from './components/layout/EmployeeLayout';
 
-// Pages
+// Eager entry/auth pages
 import Login            from './pages/auth/Login';
 import ForgotPassword   from './pages/auth/ForgotPassword';
-import Dashboard        from './pages/dashboard/Dashboard';
-import Schools          from './pages/schools/Schools';
-import Teachers         from './pages/teachers/Teachers';
-import Staff            from './pages/staff/Staff';
-import Departments      from './pages/departments/Departments';
-import Attendance       from './pages/attendance/Attendance';
-import AttendanceSummary from './pages/attendance/AttendanceSummary';
-import Reports          from './pages/reports/Reports';
-import Transfer         from './pages/transfer/Transfer';
-import Users            from './pages/users/Users';
-import Settings         from './pages/settings/Settings';
-import Profile          from './pages/profile/Profile';
-import AccessDenied     from './pages/errors/AccessDenied';
+
+// Lazy-loaded authenticated & secondary pages to keep the initial bundle small
+const Dashboard         = lazy(() => import('./pages/dashboard/Dashboard'));
+const Schools           = lazy(() => import('./pages/schools/Schools'));
+const Teachers          = lazy(() => import('./pages/teachers/Teachers'));
+const Staff             = lazy(() => import('./pages/staff/Staff'));
+const Departments       = lazy(() => import('./pages/departments/Departments'));
+const Attendance        = lazy(() => import('./pages/attendance/Attendance'));
+const AttendanceSummary = lazy(() => import('./pages/attendance/AttendanceSummary'));
+const Reports           = lazy(() => import('./pages/reports/Reports'));
+const Transfer          = lazy(() => import('./pages/transfer/Transfer'));
+const Users             = lazy(() => import('./pages/users/Users'));
+const Settings          = lazy(() => import('./pages/settings/Settings'));
+const Profile           = lazy(() => import('./pages/profile/Profile'));
+const AccessDenied      = lazy(() => import('./pages/errors/AccessDenied'));
 
 // Employee self-service pages
-import MyDashboard      from './pages/employee/MyDashboard';
-import MyAttendance     from './pages/employee/MyAttendance';
-import AccountSettings  from './pages/employee/AccountSettings';
-import MyTransfer       from './pages/employee/MyTransfer';
+const MyDashboard       = lazy(() => import('./pages/employee/MyDashboard'));
+const MyAttendance      = lazy(() => import('./pages/employee/MyAttendance'));
+const AccountSettings   = lazy(() => import('./pages/employee/AccountSettings'));
+const MyTransfer        = lazy(() => import('./pages/employee/MyTransfer'));
+
+const PageLoader = () => (
+  <div className="full-page-loader"><span className="spinner" /></div>
+);
 
 import './styles/variables.css';
 import './styles/animations.css';
@@ -152,7 +158,9 @@ const App = () => (
             style: { fontFamily: 'Inter, sans-serif', fontSize: '13px' },
           }}
         />
-        <AppRoutes />
+        <Suspense fallback={<PageLoader />}>
+          <AppRoutes />
+        </Suspense>
       </AuthProvider>
     </ThemeProvider>
   </BrowserRouter>

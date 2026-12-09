@@ -278,10 +278,13 @@ CREATE TABLE IF NOT EXISTS school_report_events (
 CREATE INDEX IF NOT EXISTS idx_school_report_events_report
   ON school_report_events (report_id, created_at);
 
-CREATE OR REPLACE FUNCTION update_updated_at()
-RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION public.update_updated_at()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
 BEGIN
-  NEW.updated_at = now();
+  NEW.updated_at = pg_catalog.now();
   RETURN NEW;
 END;
 $$;
@@ -296,7 +299,7 @@ BEGIN
   ] LOOP
     EXECUTE format('DROP TRIGGER IF EXISTS set_updated_at ON %I', table_name);
     EXECUTE format(
-      'CREATE TRIGGER set_updated_at BEFORE UPDATE ON %I FOR EACH ROW EXECUTE FUNCTION update_updated_at()',
+      'CREATE TRIGGER set_updated_at BEFORE UPDATE ON %I FOR EACH ROW EXECUTE FUNCTION public.update_updated_at()',
       table_name
     );
   END LOOP;
