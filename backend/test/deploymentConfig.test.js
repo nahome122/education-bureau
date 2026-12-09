@@ -114,6 +114,15 @@ test('readiness failure diagnostics distinguish TLS without exposing the error',
   );
 });
 
+test('Production respects SUPABASE_DB_CA_CERT with strict verification when configured', () => {
+  const { resolvePostgresSsl } = require('../src/config/postgresTls');
+  assert.deepEqual(
+    resolvePostgresSsl(undefined, 'production', 'prod-ca-cert'),
+    { ca: 'prod-ca-cert', rejectUnauthorized: true }
+  );
+  assert.equal(resolvePostgresSsl(undefined, 'production', undefined), true);
+});
+
 test('Vercel does not schedule pending-upload cleanup without authorization', () => {
   const config = JSON.parse(fs.readFileSync(
     path.join(__dirname, '..', 'vercel.json'),

@@ -17,7 +17,7 @@ if (!databaseUrl) {
 const ssl = resolvePostgresSsl(
   process.env.PGSSLMODE,
   process.env.NODE_ENV,
-  process.env.VERCEL_ENV === 'preview'
+  ['preview', 'production'].includes(process.env.VERCEL_ENV)
     ? process.env.SUPABASE_DB_CA_CERT
     : undefined
 );
