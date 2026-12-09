@@ -19,6 +19,7 @@
     "db:migrate-remove-viewer": "node src/scripts/migrate_remove_viewer.js",
     "db:migrate-transfer-history-clear": "node src/scripts/migrate_transfer_history_clear.js",
     "db:migrate-attendance-school": "node src/scripts/migrate_attendance_school.js",
+    "db:migrate-employee-credentials": "node src/scripts/migrate_employee_credentials.js",
     "db:remove-audit-logs": "node src/scripts/migrate_remove_audit_logs.js",
     "db:migrate-supabase": "node src/scripts/migrate_mysql_to_supabase.js"
   },

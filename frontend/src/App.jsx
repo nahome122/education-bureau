@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -71,7 +71,17 @@ const ProfileRoute = () => {
 
 // ── Routes ────────────────────────────────────────────────────────────────────
 const AppRoutes = () => {
-  const { isAuthenticated, isEmployee } = useAuth();
+  const { isAuthenticated, isEmployee, isAdmin, isSchoolManager, mustChangePassword } = useAuth();
+  const location = useLocation();
+
+  if (isAuthenticated && mustChangePassword) {
+    const passwordSettingsPath = isEmployee
+      ? '/my/settings'
+      : (isAdmin || isSchoolManager ? '/settings' : '/profile');
+    if (location.pathname !== passwordSettingsPath) {
+      return <Navigate to={`${passwordSettingsPath}?tab=password`} replace />;
+    }
+  }
 
   if (isAuthenticated && isEmployee) {
     // Redirect root to employee portal

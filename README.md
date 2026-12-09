@@ -103,9 +103,11 @@ The existing application JWT authentication remains in place; Supabase Auth is
 not required. Local development continues to use MySQL unless
 `SUPABASE_DB_URL` is configured.
 
-1. In Supabase, open **SQL Editor**, run [`supabase/schema.sql`](./supabase/schema.sql),
-   and copy the project's database connection string from **Connect**. Use the
-   transaction pooler connection string for Vercel.
+1. Positively identify the Supabase project and environment before configuring
+   or running any SQL. Test schema changes and migrations only on a confirmed,
+   isolated staging project with a verified restorable backup. The candidate
+   `nahome-new-app` project has not been verified as staging or production;
+   do not assume it is safe to use.
 2. Back up the local MySQL database. Copy `backend/.env.example` to
    `backend/.env`, fill in the existing MySQL connection values plus
    `SUPABASE_DB_URL`, `SUPABASE_URL`, and `SUPABASE_SERVICE_ROLE_KEY`, then run:
@@ -119,19 +121,23 @@ not required. Local development continues to use MySQL unless
    The migration copies existing application records and private report
    attachments without deleting the MySQL source. It can be rerun to continue
    after a partial failure. Review the copied row counts before switching
-   production traffic.
+   production traffic. Do not perform this data migration against Production
+   until the project identity, backup recovery, and a successful staging test
+   have been verified and separately authorized.
 3. Create a Vercel project for the frontend with **Root Directory** `frontend`,
    **Build Command** `npm run build`, and **Output Directory** `dist`.
-   Set `VITE_API_URL` to the backend Vercel URL ending in `/api`,
-   `VITE_SUPABASE_URL` to the Supabase project URL, and
+   Set `VITE_API_URL` to the backend URL for that same environment, ending in
+   `/api`. Set `VITE_SUPABASE_URL` to that environment's Supabase project URL, and
    `VITE_SUPABASE_ANON_KEY` to its public anon/publishable key.
 4. Create a second Vercel project for the API with **Root Directory** `backend`.
    Configure `SUPABASE_DB_URL` (Supabase transaction pooler URL),
    `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `JWT_SECRET`,
    `SUPABASE_REPORT_BUCKET=school-reports`, `DB_POOL_SIZE=2`, and
-   `CLIENT_URL` set to the frontend's Vercel origin. Set the same values for
-   Production, Preview, and Development as appropriate, then deploy both
-   projects.
+   `CLIENT_URL` set to the frontend origin for that same environment. Keep
+   Production configuration in Production only. Configure Preview only when
+   it has a verified, separate staging backend and Supabase project; never
+   reuse Production database, storage, or signing-secret settings in Preview.
+   Use local Development configuration only for local resources.
 
 Keep the Supabase service-role key and database URL only in backend/Vercel
 environment settings. Never put them in `frontend/.env`, `VITE_*` variables, or
@@ -142,24 +148,23 @@ files use signed uploads rather than passing through Vercel functions.
 
 ---
 
-## Default Login Credentials
+## Initial Account Security
 
-> **Administrator** uses `Employee@123` — Other users use `password` — Change them immediately after first login.
+The local MySQL setup creates the schema and role records but does not seed
+system-user accounts. To provision the first Administrator, set
+`INITIAL_ADMIN_NAME`, `INITIAL_ADMIN_USERNAME`, `INITIAL_ADMIN_EMAIL`, and a
+unique `INITIAL_ADMIN_PASSWORD` in the operator-controlled `backend/.env`, then
+run `npm run db:setup` from `backend/`. Use a password with at least 16
+characters; do not commit or share the environment file. Subsequent system-user
+creation and resets must use the authorized Administrator workflow.
 
-| Role | Username | Password |
-|------|----------|----------|
-| Administrator | `belete.guta` | `Employee@123` |
-| School Manager | `schoolmanager` | `password` |
-| Attendance Officer | `attendanceofficer` | `password` |
-
----
-
-## Administrator Info
-
-- **Name:** Nahom Eshetu
-- **Username:** nahom.eshetu
-- **Password:** nahom@123
-- **Email:** nahom@tsms.gov.et
+Self-service password recovery is currently unavailable: there is no verified
+recovery-email flow or configured mail provider. System users should contact
+an Administrator; employees should contact their in-scope School Manager or
+an Administrator for temporary credentials, which must be changed at the next
+sign-in. An Administrator who is locked out should contact the designated
+system owner through a trusted out-of-band channel. Do not share temporary
+credentials publicly.
 
 ---
 
@@ -186,6 +191,12 @@ files use signed uploads rather than passing through Vercel functions.
 
 Core tables: `roles`, `schools`, `departments`, `positions`, `users`, `teachers`,
 `staff`, `attendance`, and `login_logs`.
+
+The employee-credentials migration adds `employee_credentials` for individually
+hashed teacher/staff passwords, `account_usernames` for case-normalized global
+username uniqueness, and `auth_rate_limit_buckets` for shared authentication
+throttling across serverless instances. Existing employees require an
+authorized credential reset before their first sign-in after the migration.
 
 The school-management migration adds `school_manager_assignments`,
 `school_reports`, and `school_report_events`. The retired `audit_logs` table can
@@ -227,10 +238,13 @@ committing a production `.env` file.
 
 - ✅ JWT Authentication (protected routes)
 - ✅ bcrypt password hashing (rounds: 12)
+- ✅ Individual employee credentials with forced first password change
 - ✅ Role-Based Access Control (RBAC)
 - ✅ 403 Access Denied page for unauthorized access
 - ✅ Login attempt logging (IP, user agent, status)
-- ✅ Rate limiting (login: 20/15min, API: 300/15min)
+- ✅ Shared database-backed limits for login, password/username changes,
+  employee enrollment/reset, and system-user resets
+- ✅ General API rate limit (300/15min)
 - ✅ CORS configured
 - ✅ Input validation (express-validator)
 - ✅ SQL parameterized queries (no injection)

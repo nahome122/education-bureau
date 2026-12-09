@@ -3,20 +3,14 @@ const { body } = require('express-validator');
 const { pool, dbError } = require('../config/database');
 const { authenticate, authorize } = require('../middleware/auth');
 const validate = require('../middleware/validate');
-const { requireSchoolManagerAssignment, schoolIdForRequest } = require('../middleware/schoolScope');
 
 const ADMIN = 'Administrator';
-const MANAGER = 'SchoolManager';
 
 // GET /api/schools
-router.get('/', authenticate, requireSchoolManagerAssignment, async (req, res) => {
+router.get('/', authenticate, authorize(ADMIN), async (req, res) => {
   try {
     const search = req.query.search ? `%${req.query.search}%` : '%';
     const status = req.query.status || null;
-    const assignedSchool = schoolIdForRequest(req);
-    if (assignedSchool && req.query.school_id && Number(req.query.school_id) !== Number(assignedSchool)) {
-      return res.status(403).json({ success: false, message: 'You can only access your assigned school.' });
-    }
     const page   = parseInt(req.query.page  || '1');
     const limit  = parseInt(req.query.limit || '10');
     const offset = (page - 1) * limit;
@@ -28,7 +22,6 @@ router.get('/', authenticate, requireSchoolManagerAssignment, async (req, res) =
     const params = [search, search, search];
 
     if (status) { sql += ' AND s.status = ?'; params.push(status); }
-    if (assignedSchool) { sql += ' AND s.id = ?'; params.push(assignedSchool); }
 
     const [countRows] = await pool.query(`SELECT COUNT(*) AS total FROM (${sql}) AS t`, params);
     const total = countRows[0].total;

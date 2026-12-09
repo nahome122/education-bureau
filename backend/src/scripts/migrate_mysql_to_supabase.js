@@ -4,6 +4,7 @@ const path = require('path');
 const mysql = require('mysql2/promise');
 const { Pool } = require('pg');
 const { createClient } = require('@supabase/supabase-js');
+const { assertNoUnsafeSystemAccounts } = require('../utils/defaultCredentials');
 
 const TABLES = [
   'roles',
@@ -52,6 +53,18 @@ const mysqlConfig = sourceDatabaseUrl
       dateStrings: true,
     };
 
+const preflightSourceUsers = async (source) => {
+  const [users] = await source.query(
+    'SELECT password_hash, must_change_password FROM users'
+  );
+  await assertNoUnsafeSystemAccounts(users);
+};
+
+const connectTargetAfterPreflight = async (source, connectTarget) => {
+  await preflightSourceUsers(source);
+  return connectTarget();
+};
+
 const migrate = async () => {
   if (!process.env.SUPABASE_DB_URL) {
     throw new Error('Set SUPABASE_DB_URL in backend/.env before running this migration.');
@@ -87,7 +100,7 @@ const migrate = async () => {
       }
     }
 
-    const client = await target.connect();
+    const client = await connectTargetAfterPreflight(source, () => target.connect());
     const reportRows = [];
     try {
       await client.query('BEGIN');
@@ -197,7 +210,11 @@ const migrate = async () => {
   }
 };
 
-migrate().catch((error) => {
-  console.error('MySQL to Supabase migration failed:', error.message);
-  process.exitCode = 1;
-});
+if (require.main === module) {
+  migrate().catch((error) => {
+    console.error('MySQL to Supabase migration failed:', error.message);
+    process.exitCode = 1;
+  });
+}
+
+module.exports = { connectTargetAfterPreflight, preflightSourceUsers };

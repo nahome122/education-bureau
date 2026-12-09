@@ -11,6 +11,7 @@ const { testConnection } = require('./config/database');
 const app = express();
 
 const isProd      = process.env.NODE_ENV === 'production';
+app.set('trust proxy', isProd ? 1 : false);
 // Optional SPA serving when the frontend is built beside the backend.
 const clientDist  = path.resolve(__dirname, '../../frontend/dist');
 
@@ -43,24 +44,19 @@ const limiter = rateLimit({
   legacyHeaders:   false,
   message: { success: false, message: 'Too many requests. Please try again later.' },
 });
-const loginLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 20,
-  message: { success: false, message: 'Too many login attempts. Please try again later.' },
-});
-
 app.use(limiter);
 app.use(morgan(process.env.NODE_ENV === 'production' ? 'combined' : 'dev'));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 // ─── Routes ──────────────────────────────────────────────────────────────────
-app.use('/api/auth',        loginLimiter, require('./routes/auth'));
+app.use('/api/auth',        require('./routes/auth'));
 app.use('/api/users',       require('./routes/users'));
 app.use('/api/permissions', require('./routes/permissions'));
 app.use('/api/schools',     require('./routes/schools'));
 app.use('/api/teachers',    require('./routes/teachers'));
 app.use('/api/staff',       require('./routes/staff'));
+app.use('/api/employee-credentials', require('./routes/employeeCredentials'));
 app.use('/api/departments', require('./routes/departments'));
 app.use('/api/positions',   require('./routes/positions'));
 app.use('/api/attendance',  require('./routes/attendance'));
@@ -68,6 +64,7 @@ app.use('/api/me',          require('./routes/myAttendance'));
 app.use('/api/transfers',   require('./routes/transfers'));
 app.use('/api/reports',     require('./routes/reports'));
 app.use('/api/school-reports', require('./routes/schoolReports'));
+app.use('/api/maintenance', require('./routes/maintenance'));
 app.use('/api/history',      require('./routes/history'));
 app.use('/api/settings',     require('./routes/settings'));
 

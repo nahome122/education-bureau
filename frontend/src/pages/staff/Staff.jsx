@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { MdPersonAdd, MdSearch, MdEdit, MdDelete, MdClose, MdRefresh, MdDownload } from 'react-icons/md';
+import { MdPersonAdd, MdSearch, MdEdit, MdDelete, MdClose, MdRefresh, MdDownload, MdKey } from 'react-icons/md';
 import toast from 'react-hot-toast';
-import { getStaff, createStaff, updateStaff, deleteStaff, getSchools, getDepartments } from '../../utils/apiCall';
+import { getStaff, createStaff, updateStaff, deleteStaff, resetEmployeePassword, getSchools, getDepartments } from '../../utils/apiCall';
 import { useAuth } from '../../context/AuthContext';
 import { exportStaffExcel } from '../../utils/exportExcel';
 import CredentialsModal from '../../components/CredentialsModal';
@@ -97,7 +97,7 @@ const Staff = () => {
         setShowModal(false);
         fetchData();
         if (data.username) {
-          setCreds({ name: form.name, username: data.username, password: data.default_password });
+          setCreds({ name: form.name, username: data.username, password: data.temporary_password || data.default_password });
         } else {
           toast.success('Staff member added.');
         }
@@ -114,6 +114,20 @@ const Staff = () => {
       setDeleteId(null);
       fetchData();
     } catch (err) { toast.error(err.response?.data?.message || 'Failed to delete.'); }
+  };
+
+  const handleResetPassword = async (employee) => {
+    try {
+      const { data } = await resetEmployeePassword('staff', employee.id);
+      setCreds({
+        name: employee.name,
+        username: data.username,
+        password: data.temporary_password,
+        title: 'Staff credentials reset',
+      });
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to reset credentials.');
+    }
   };
 
   const handleExport = async () => {
@@ -195,6 +209,7 @@ const Staff = () => {
                         {(canEdit || ownRow) ? (
                           <div className="action-btns">
                             <button className="btn btn-icon" onClick={() => openEdit(s)} title="Edit"><MdEdit /></button>
+                            {canEdit && <button className="btn btn-icon" onClick={() => handleResetPassword(s)} title="Issue temporary password"><MdKey /></button>}
                             <Can module="staff" action="delete">
                               {canDelete && <button className="btn btn-icon btn-danger-icon" onClick={() => setDeleteId(s.id)} title="Delete"><MdDelete /></button>}
                             </Can>
@@ -211,7 +226,7 @@ const Staff = () => {
         {totalPages > 1 && <div className="pagination"><button className="pagination-btn" disabled={page===1} onClick={()=>setPage(p=>p-1)}>‹</button>{[...Array(totalPages)].map((_,i)=><button key={i} className={`pagination-btn ${page===i+1?'active':''}`} onClick={()=>setPage(i+1)}>{i+1}</button>)}<button className="pagination-btn" disabled={page===totalPages} onClick={()=>setPage(p=>p+1)}>›</button></div>}
       </div>
 
-      {creds && <CredentialsModal name={creds.name} username={creds.username} password={creds.password} onClose={() => setCreds(null)} />}
+      {creds && <CredentialsModal name={creds.name} username={creds.username} password={creds.password} title={creds.title} onClose={() => setCreds(null)} />}
 
       {showModal && (
         <div className="modal-overlay" onClick={e => e.target===e.currentTarget && setShowModal(false)}>

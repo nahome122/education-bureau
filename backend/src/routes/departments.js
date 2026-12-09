@@ -4,22 +4,29 @@ const { authenticate, authorize } = require('../middleware/auth');
 const { requireSchoolManagerAssignment, schoolIdForRequest } = require('../middleware/schoolScope');
 
 const ADMIN = 'Administrator';
+const MANAGER = 'SchoolManager';
 
-router.get('/', authenticate, requireSchoolManagerAssignment, async (req, res) => {
-  try {
-    const assignedSchool = schoolIdForRequest(req);
-    const [rows] = await pool.query(
-      `SELECT d.*, s.name AS school_name FROM departments d LEFT JOIN schools s ON s.id = d.school_id
-       ${assignedSchool ? 'WHERE d.school_id = ? OR d.school_id IS NULL' : ''}
-       ORDER BY d.name`,
-      assignedSchool ? [assignedSchool] : []
-    );
-    return res.json({ success: true, data: rows });
-  } catch (err) {
-    const { status, message } = dbError(err);
-    return res.status(status).json({ success: false, message });
+router.get(
+  '/',
+  authenticate,
+  authorize(ADMIN, MANAGER),
+  requireSchoolManagerAssignment,
+  async (req, res) => {
+    try {
+      const assignedSchool = schoolIdForRequest(req);
+      const [rows] = await pool.query(
+        `SELECT d.*, s.name AS school_name FROM departments d LEFT JOIN schools s ON s.id = d.school_id
+         ${assignedSchool ? 'WHERE d.school_id = ? OR d.school_id IS NULL' : ''}
+         ORDER BY d.name`,
+        assignedSchool ? [assignedSchool] : []
+      );
+      return res.json({ success: true, data: rows });
+    } catch (err) {
+      const { status, message } = dbError(err);
+      return res.status(status).json({ success: false, message });
+    }
   }
-});
+);
 
 router.post('/', authenticate, authorize(ADMIN), async (req, res) => {
   const { name, head, description, school_id, status, color } = req.body;

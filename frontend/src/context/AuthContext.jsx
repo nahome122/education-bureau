@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import { authLogin as callLogin, changeEmployeePw, changeUsernameApi } from '../utils/apiCall';
 import api from '../utils/api';
 import { DEFAULT_PERMISSION_MATRIX } from '../utils/mockData';
+import { normalizeEmployeeIdentity } from '../utils/employeeIdentity';
 
 const AuthContext = createContext(null);
 
@@ -18,21 +19,22 @@ export const AuthProvider = ({ children }) => {
   const [isMock,  setIsMock]  = useState(false);
 
   const applyEmpProfileOverride = useCallback((u) => {
-    const empType = u?.employee_type || u?.emp_type;
-    const empId   = u?.employee_id   || u?.emp_id;
-    if (!empType || empId == null) return u;
+    const normalizedUser = normalizeEmployeeIdentity(u);
+    const empType = normalizedUser?.employee_type;
+    const empId = normalizedUser?.employee_id;
+    if (!empType || empId == null) return normalizedUser;
     try {
       const saved = localStorage.getItem(`tsms_emp_profile_${empType}_${empId}`);
-      if (!saved) return u;
+      if (!saved) return normalizedUser;
       const override = JSON.parse(saved);
       const { full_name, phone, email, gender, dob, address, bio, username, school_id, school_name } = override;
       return {
-        ...u, full_name, phone, email, gender, dob, address, bio,
+        ...normalizedUser, full_name, phone, email, gender, dob, address, bio,
         ...(Object.hasOwn(override, 'school_id') ? { school_id } : {}),
         ...(Object.hasOwn(override, 'school_name') ? { school_name } : {}),
         ...(username ? { username } : {}),
       };
-    } catch { return u; }
+    } catch { return normalizedUser; }
   }, []);
 
   // Re-hydrate session on mount
@@ -111,17 +113,18 @@ export const AuthProvider = ({ children }) => {
   }, [isMock, user]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const refreshUser = useCallback((updatedUser) => {
+    const normalizedUser = normalizeEmployeeIdentity(updatedUser);
     const inLocal   = !!localStorage.getItem('tsms_token');
     const inSession = !!sessionStorage.getItem('tsms_token');
-    const json = JSON.stringify(updatedUser);
+    const json = JSON.stringify(normalizedUser);
     if (inLocal)   localStorage.setItem('tsms_user',   json);
     if (inSession) sessionStorage.setItem('tsms_user', json);
-    const empType = updatedUser?.employee_type || updatedUser?.emp_type;
-    const empId   = updatedUser?.employee_id   || updatedUser?.emp_id;
+    const empType = normalizedUser?.employee_type;
+    const empId   = normalizedUser?.employee_id;
     if (empType && empId != null) {
       localStorage.setItem(`tsms_emp_profile_${empType}_${empId}`, json);
     }
-    setUser(updatedUser);
+    setUser(normalizedUser);
   }, []);
 
   const changeUsername = useCallback(async (new_username) => {
@@ -192,8 +195,12 @@ export const AuthProvider = ({ children }) => {
   const isSchoolManager = user?.role_name === 'SchoolManager';
   const isOfficer       = user?.role_name === 'AttendanceOfficer';
   const isEmployee      = user?.role_name === 'Teacher' || user?.role_name === 'Staff';
-  const isOwnRecord     = (empType, empCode) =>
-    isEmployee && user?.emp_type === empType && user?.emp_code === empCode;
+  const isOwnRecord     = (empType, empCode) => {
+    const identity = normalizeEmployeeIdentity(user);
+    return isEmployee &&
+      identity?.employee_type === empType &&
+      String(identity?.employee_code) === String(empCode);
+  };
 
   const mustChangePassword = !!user?.must_change_password;
 

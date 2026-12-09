@@ -22,6 +22,14 @@
    npm run db:remove-audit-logs
    ```
 
+   `db:setup` creates the schema and role records but does not create
+   system-user accounts. Before starting the application, set
+   `INITIAL_ADMIN_NAME`, `INITIAL_ADMIN_USERNAME`, `INITIAL_ADMIN_EMAIL`, and a
+   unique `INITIAL_ADMIN_PASSWORD` of at least 16 characters in the
+   operator-controlled `backend/.env`, then run `npm run db:setup` again if
+   setup already ran. Keep the environment file private and out of version
+   control.
+
    Review and back up the target database before running the school-management
    and attendance migrations. They are intentionally not run by the
    application. The attendance migration adds school attribution to existing

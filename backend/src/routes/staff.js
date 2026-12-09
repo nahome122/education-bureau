@@ -2,14 +2,24 @@ const router = require('express').Router();
 const { body } = require('express-validator');
 const { pool, dbError } = require('../config/database');
 const { authenticate, authorize } = require('../middleware/auth');
+const createDatabaseRateLimiter = require('../middleware/databaseRateLimiter');
+const { jwtSecret } = require('../config/jwtSecret');
 const validate = require('../middleware/validate');
 const { requireSchoolManagerAssignment, schoolIdForRequest } = require('../middleware/schoolScope');
+const { issueEmployeeCredentials } = require('../utils/employeeCredentials');
 
 const ADMIN   = 'Administrator';
 const MANAGER = 'SchoolManager';
+const employeeEnrollmentRateLimit = createDatabaseRateLimiter(pool, jwtSecret, {
+  windowMs: 60 * 60 * 1000,
+  buckets: (req, ip) => [{
+    key: `employee-enrollment:${req.user.id}:${ip}`,
+    limit: 20,
+  }],
+});
 
 // GET /api/staff
-router.get('/', authenticate, requireSchoolManagerAssignment, async (req, res) => {
+router.get('/', authenticate, authorize(ADMIN, MANAGER), requireSchoolManagerAssignment, async (req, res) => {
   try {
     const search = req.query.search ? `%${req.query.search}%` : '%';
     const status = req.query.status || null;
@@ -49,7 +59,7 @@ router.get('/', authenticate, requireSchoolManagerAssignment, async (req, res) =
 });
 
 // POST /api/staff
-router.post('/', authenticate, authorize(ADMIN, MANAGER), requireSchoolManagerAssignment,
+router.post('/', authenticate, authorize(ADMIN, MANAGER), requireSchoolManagerAssignment, employeeEnrollmentRateLimit,
   [
     body('name').trim().notEmpty().withMessage('Staff name required.'),
     body('sid').trim().notEmpty().withMessage('Staff ID required.'),
@@ -69,13 +79,38 @@ router.post('/', authenticate, authorize(ADMIN, MANAGER), requireSchoolManagerAs
       const [dup] = await pool.query('SELECT id FROM staff WHERE sid = ?', [sid]);
       if (dup.length) return res.status(409).json({ success: false, message: 'Staff ID already exists.' });
 
-      const [result] = await pool.query(
+      const connection = await pool.getConnection();
+      let result;
+      let credentials;
+      try {
+        await connection.beginTransaction();
+        [result] = await connection.query(
         `INSERT INTO staff (sid, name, gender, phone, email, position, department_id, school_id, salary, joining, status)
          VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
         [sid, name, gender || 'Male', phone || null, email || null, position || null,
          department_id || null, assignedSchool || school_id || null, salary || 0, joining || null, status || 'Active']
-      );
-      return res.status(201).json({ success: true, message: 'Staff member added.', id: result.insertId });
+        );
+        credentials = await issueEmployeeCredentials(
+          connection,
+          'staff',
+          result.insertId,
+          name
+        );
+        await connection.commit();
+      } catch (error) {
+        await connection.rollback();
+        throw error;
+      } finally {
+        connection.release();
+      }
+      res.set('Cache-Control', 'no-store');
+      return res.status(201).json({
+        success: true,
+        message: 'Staff member added.',
+        id: result.insertId,
+        username: credentials.username,
+        temporary_password: credentials.temporaryPassword,
+      });
     } catch (err) {
       const { status, message } = dbError(err);
       return res.status(status).json({ success: false, message });

@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash VARCHAR(255) NOT NULL,
   role_id       INT          NOT NULL,
   permission_matrix JSON     DEFAULT NULL,
+  must_change_password TINYINT(1) NOT NULL DEFAULT 0,
   school_id     INT,
   department_id INT,
   status        ENUM('Active','Inactive') DEFAULT 'Active',
@@ -126,6 +127,50 @@ CREATE TABLE IF NOT EXISTS staff (
   updated_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (department_id) REFERENCES departments(id) ON DELETE SET NULL,
   FOREIGN KEY (school_id)     REFERENCES schools(id)     ON DELETE SET NULL
+);
+
+-- ----------------------- employee_credentials ---------------------------
+CREATE TABLE IF NOT EXISTS account_usernames (
+  username_normalized VARCHAR(80) NOT NULL PRIMARY KEY,
+  user_id INT NULL UNIQUE,
+  teacher_id INT NULL UNIQUE,
+  staff_id INT NULL UNIQUE,
+  CHECK (
+    username_normalized = LOWER(TRIM(username_normalized)) AND
+    CHAR_LENGTH(username_normalized) BETWEEN 3 AND 80
+  ),
+  CHECK (
+    (user_id IS NOT NULL AND teacher_id IS NULL AND staff_id IS NULL) OR
+    (user_id IS NULL AND teacher_id IS NOT NULL AND staff_id IS NULL) OR
+    (user_id IS NULL AND teacher_id IS NULL AND staff_id IS NOT NULL)
+  ),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (teacher_id) REFERENCES teachers(id) ON DELETE CASCADE,
+  FOREIGN KEY (staff_id) REFERENCES staff(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS employee_credentials (
+  id            BIGINT AUTO_INCREMENT PRIMARY KEY,
+  teacher_id    INT NULL UNIQUE,
+  staff_id      INT NULL UNIQUE,
+  username      VARCHAR(80) NOT NULL UNIQUE,
+  password_hash VARCHAR(255) NOT NULL,
+  must_change_password TINYINT(1) NOT NULL DEFAULT 1,
+  created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (teacher_id) REFERENCES teachers(id) ON DELETE CASCADE,
+  FOREIGN KEY (staff_id) REFERENCES staff(id) ON DELETE CASCADE,
+  CHECK (
+    (teacher_id IS NOT NULL AND staff_id IS NULL) OR
+    (teacher_id IS NULL AND staff_id IS NOT NULL)
+  )
+);
+
+CREATE TABLE IF NOT EXISTS auth_rate_limit_buckets (
+  bucket_key CHAR(64) NOT NULL PRIMARY KEY,
+  hit_count INT NOT NULL,
+  expires_at TIMESTAMP NOT NULL,
+  KEY auth_rate_limit_expiry_idx (expires_at)
 );
 
 -- ----------------------- attendance ---------------------------
@@ -230,20 +275,7 @@ INSERT IGNORE INTO departments (id, name, head, description, status, color) VALU
 (5,'Administration','Dr. Fatuma Ahmed','School Administration','Active','#EF4444'),
 (6,'Finance','Ato Samuel Girma','Accounting & Finance','Active','#06B6D4');
 
--- ============================================================
--- Seed: Admin user  (password: Employee@123)
--- ============================================================
--- password: "Employee@123"  ← secure password
-INSERT IGNORE INTO users (id, full_name, username, email, phone, password_hash, role_id, status)
-VALUES (1, 'Nahom Eshetu', 'belete.guta', 'nahom@tsms.gov.et', '+251911000001',
-  '$2a$12$qUobE4SBZK7rGL4EuidjcO5SIgzfmakcobQ3VxImVyi0TERrZGRAO', 1, 'Active');
-
--- ============================================================
--- Seed: sample school manager and attendance officer users (password: "password")
--- ============================================================
-INSERT IGNORE INTO users (id, full_name, username, email, phone, password_hash, role_id, school_id, status, created_by)
-VALUES
-(2,'Dawit Bekele','schoolmanager','manager@tsms.gov.et','+251922000002',
- '$2a$12$U5o/fJy.sJZvADGi8DbsDuaiozNabGL9Nb.1V9dPCc26ic0wj3Zqe', 2, 1, 'Active', 1),
-(3,'Sara Tesfaye','attendanceofficer','officer@tsms.gov.et','+251933000003',
- '$2a$12$U5o/fJy.sJZvADGi8DbsDuaiozNabGL9Nb.1V9dPCc26ic0wj3Zqe', 3, 1, 'Active', 1);
+INSERT IGNORE INTO account_usernames (username_normalized, user_id)
+SELECT LOWER(TRIM(username)), id
+FROM users
+WHERE username IS NOT NULL AND TRIM(username) <> '';

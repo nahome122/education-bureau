@@ -1,0 +1,406 @@
+EDUCATION BUREAU
+VERCEL + SUPABASE ENVIRONMENT VARIABLE CHECKLIST
+
+Candidate Supabase project (environment purpose unverified):
+  nahome-new-app
+  Project reference: itqaukmshfcafrunpbjl
+Do not treat this candidate as Production or Staging until independently verified.
+
+This checklist is based on repository configuration. No actual secret values
+are included. Vercel and Supabase live settings were not inspected.
+
+PROJECT LAYOUT
+
+The repository README describes two Vercel projects:
+  1. Frontend project; Root Directory: frontend
+  2. Backend/API project; Root Directory: backend
+
+Set variables on the corresponding Vercel project. Production is required for
+the production site. Configure Preview only after verifying a separate staging
+backend and Supabase project. Never point Preview at Production; preview code
+can write to database and storage resources. If staging is not verified, leave
+Preview API/storage configuration unset and do not deploy Preview code that
+requires it. Development means local .env files or Vercel Development when
+using vercel dev.
+
+FRONTEND VERCEL PROJECT
+
+1. VITE_API_URL
+   Component: Frontend
+   Public or secret: Public; embedded in the frontend build.
+   Required: Required for the split frontend/backend Vercel deployment.
+   Value source: The backend URL for the same environment, ending with /api.
+   Vercel environments: Production uses its verified backend. Preview may use
+   only a separately verified staging backend; never copy the Production URL.
+   Development: Optional locally; use the local API URL or the Vite proxy.
+   Important: frontend/.env.example contains a localhost development URL.
+   Replace it for Production. The frontend Vercel rewrite does not proxy API
+   requests to the backend. The /api fallback in frontend/src/utils/api.js
+   therefore is not a substitute for this setting in the split deployment.
+
+2. VITE_SUPABASE_URL
+   Component: Frontend
+   Public or secret: Public project URL; not a credential.
+   Required: Required for the intended direct signed-upload flow to Storage.
+   Value source: Supabase project URL verified for that environment. The
+   candidate above has no verified environment purpose.
+   Vercel environments: Production uses its verified project. Preview may use
+   only a separate staging project.
+   Development: Set locally when testing the Supabase upload flow.
+   Note: Keep this URL aligned with backend SUPABASE_URL.
+
+3. VITE_SUPABASE_ANON_KEY
+   Component: Frontend
+   Public or secret: Public anon/publishable key; it is exposed in the browser.
+   Required: Required for the intended direct signed-upload flow to Storage.
+   Value source: The public anon/publishable key for the verified project
+   belonging to that environment.
+   Vercel environments: Production uses its verified project. Preview may use
+   only a separate staging project.
+   Development: Set locally when testing the Supabase upload flow.
+   Never put a service-role/secret key in a VITE_ variable.
+
+4. VITE_PROXY_TARGET
+   Component: Frontend Vite development server
+   Public or secret: Not a secret; local development setting.
+   Required: Optional; defaults to http://localhost:5000.
+   Value source: Local backend origin if it differs from the default.
+   Vercel environments: Not required in Production or Preview.
+   Development: Optional; used only by the Vite dev-server proxy.
+
+BACKEND VERCEL PROJECT
+
+5. SUPABASE_DB_URL
+   Component: Backend/API
+   Public or secret: Secret; contains database connection credentials.
+   Required: Required for the deployed PostgreSQL backend.
+   Value source: Supabase Connect settings for the verified environment. Use
+   the transaction-pooler connection string for Vercel.
+   Vercel environments: Production uses its verified Production database.
+   Preview may use only a separate staging database; never copy Production.
+   Development: Only needed if the local backend connects to Supabase.
+   Prefer this explicit variable over DATABASE_URL.
+
+6. JWT_SECRET
+   Component: Backend/API
+   Public or secret: Secret signing key.
+   Required: Required; the backend rejects missing, short, or placeholder
+   values.
+   Value source: Generate a unique, high-entropy secret of at least 32
+   characters. Do not copy a sample value.
+   Vercel environments: Use distinct values for Production and staging
+   Preview. Do not configure Preview until staging is verified.
+   Development: Set in the local backend environment.
+
+7. SUPABASE_URL
+   Component: Backend/API
+   Public or secret: Project URL; not a credential, but keep it in backend
+   settings.
+   Required: Required for persistent Supabase Storage operations.
+   Value source: The Supabase project URL verified for that environment.
+   Vercel environments: Production uses its verified project. Preview may use
+   only a separate staging project.
+   Development: Set locally if using Supabase Storage.
+   Keep this aligned with frontend VITE_SUPABASE_URL.
+
+8. SUPABASE_SERVICE_ROLE_KEY
+   Component: Backend/API only
+   Public or secret: Highly privileged secret.
+   Required: Required for backend report Storage operations.
+   Value source: The service-role secret key for the verified environment.
+   Vercel environments: Production uses its verified project. Preview may use
+   only a separate staging project.
+   Development: Local backend environment only, if using Supabase Storage.
+   Never place this value in frontend settings, source code, or any VITE_
+   variable.
+
+9. CLIENT_URL
+   Component: Backend/API CORS
+   Public or secret: Public frontend origin; not a secret.
+   Required: Required when the frontend and backend use different origins.
+   Value source: Frontend Vercel origin, without a path such as /api. The
+   backend accepts a comma-separated list of exact origins.
+   Vercel environments: Production; Preview if cross-origin preview requests
+   should be allowed.
+   Development: Optional locally; the backend defaults to localhost:5173.
+   Do not use a wildcard unless the backend CORS implementation is deliberately
+   changed.
+
+10. SUPABASE_REPORT_BUCKET
+    Component: Backend/API
+    Public or secret: Not a secret.
+    Required: Optional in code; defaults to school-reports.
+    Value source: The private bucket created by supabase/schema.sql.
+    Vercel environments: Set for Production and for a separate staging
+    environment only when that environment uses Storage.
+    Keep the value school-reports because the frontend upload flow uses that
+    bucket name.
+
+11. DB_POOL_SIZE
+    Component: Backend/API PostgreSQL pool
+    Public or secret: Not a secret; integer setting.
+    Required: Optional; defaults to 2.
+    Value source: Set to 2 as the repository deployment guidance recommends
+    for Vercel/serverless connections.
+    Vercel environments: Recommended in Production and a separately verified
+    staging Preview API; optional in Development.
+
+12. Employee credentials
+    Component: Backend/API authentication
+    Public or secret: Individual password hashes are stored in the database.
+    Required: Read-only verify that the existing
+    employee-individual-credentials migration is already applied to the
+    verified target project before deploying this code. Do not rerun or
+    recreate it. No shared employee password environment variable is used.
+    Employees receive a random temporary password at creation/reset and must
+    change it at first sign-in. The migration also creates the cross-account
+    username registry and shared authentication rate-limit buckets.
+    Production API startup checks these required tables/columns and returns
+    503 until they are present.
+
+13. JWT_EXPIRES_IN
+    Component: Backend/API authentication
+    Public or secret: Not a secret.
+    Required: Optional; defaults to 8h.
+    Value source: Choose the desired JWT lifetime if changing the default.
+    Vercel environments: Set only in Production/Preview if a different
+    lifetime is required; optional in Development.
+
+14. PGSSLMODE
+    Component: Backend/API PostgreSQL TLS
+    Public or secret: Not a secret.
+    Required: Optional; omit for the default TLS behavior.
+    Value source: No value is needed for normal deployment.
+    Vercel environments: Omit in Production and Preview. The backend rejects
+    PGSSLMODE=disable in production.
+    Development: Avoid disabling TLS when connecting to Supabase.
+
+15. DATABASE_URL
+    Component: Backend/API database connection and migration scripts
+    Public or secret: Secret when it contains database credentials.
+    Required: Optional alias; the runtime accepts it as PostgreSQL only when
+    it begins with a PostgreSQL URL scheme. SUPABASE_DB_URL takes precedence.
+    Value source: Same source as SUPABASE_DB_URL if deliberately using the
+    PostgreSQL alias. Migration code may treat a non-PostgreSQL URL as a
+    source MySQL connection.
+    Vercel environments: Prefer not to set it; use SUPABASE_DB_URL instead.
+    Development: May be used by legacy/migration scripts as described below.
+    Avoid ambiguous DATABASE_URL values in Vercel.
+
+PLATFORM-MANAGED OR LOCAL-ONLY BACKEND SETTINGS
+
+16. NODE_ENV
+    Component: Backend/API runtime
+    Public or secret: Not a secret.
+    Required: No manual value normally required; managed by the deployment
+    runtime/build environment.
+    Vercel environments: Let Vercel/framework manage Production and Preview.
+    Development: Local development uses development mode.
+    Do not copy NODE_ENV=development from backend/.env.example into Production.
+
+17. PORT
+    Component: Backend/API local server
+    Public or secret: Not a secret.
+    Required: Not required for the Vercel serverless API function; local server
+    defaults to 5000.
+    Vercel environments: Do not set for the serverless deployment unless a
+    specific runtime requires it.
+    Development: Optional local setting.
+
+18. REPORT_UPLOAD_DIR
+    Component: Backend/API local file-storage fallback
+    Public or secret: Local filesystem path; not a credential.
+    Required: Optional; used only for the local-storage fallback.
+    Value source: A local persistent directory.
+    Vercel environments: Do not rely on it for Production/Preview persistence;
+    Vercel serverless filesystems are not the persistent report store.
+    Development: Optional if not using Supabase Storage.
+
+LOCAL MYSQL AND ONE-TIME MIGRATION VARIABLES
+
+These are used by local MySQL fallback code or migration scripts. They are not
+required for the deployed Supabase PostgreSQL application when
+SUPABASE_DB_URL is configured. Do not configure them in Vercel Production or
+Preview for the Supabase-backed runtime.
+
+19. DB_HOST
+    Component: Legacy/local MySQL
+    Public or secret: Internal host setting; not a credential.
+    Required: No for Supabase production.
+    Value source: Local/source MySQL host; defaults to localhost.
+    Vercel environments: None for the Supabase-backed app.
+    Development: Local MySQL only.
+
+20. DB_PORT
+    Component: Legacy/local MySQL
+    Public or secret: Not a secret.
+    Required: No for Supabase production.
+    Value source: Local/source MySQL port; defaults to 3306.
+    Vercel environments: None for the Supabase-backed app.
+    Development: Local MySQL only.
+
+21. DB_USER
+    Component: Legacy/local MySQL
+    Public or secret: Internal; treat as sensitive.
+    Required: No for Supabase production.
+    Value source: Local/source MySQL username.
+    Vercel environments: None for the Supabase-backed app.
+    Development: Local MySQL only.
+
+22. DB_PASSWORD
+    Component: Legacy/local MySQL
+    Public or secret: Secret.
+    Required: No for Supabase production.
+    Value source: Local/source MySQL password.
+    Vercel environments: None for the Supabase-backed app.
+    Development: Local MySQL or one-time migration only.
+
+23. DB_NAME
+    Component: Legacy/local MySQL
+    Public or secret: Internal database name; not a credential.
+    Required: No for Supabase production.
+    Value source: Local/source MySQL database name.
+    Vercel environments: None for the Supabase-backed app.
+    Development: Local MySQL only.
+
+24. MYSQL_URL
+    Component: Legacy/source MySQL migration
+    Public or secret: Secret connection string.
+    Required: No for the deployed application.
+    Value source: Existing/source MySQL connection string, if migrating data.
+    Vercel environments: None for the Supabase-backed runtime.
+    Development: Local one-time migration only.
+
+25. CLEARDB_DATABASE_URL
+    Component: Legacy/source MySQL migration
+    Public or secret: Secret connection string.
+    Required: No for the deployed application.
+    Value source: Existing ClearDB/MySQL connection string, if applicable.
+    Vercel environments: None for the Supabase-backed runtime.
+    Development: Local one-time migration only.
+
+26. CRON_SECRET
+    Component: Backend/API scheduled pending-upload cleanup
+    Public or secret: Secret bearer token; never expose to the frontend.
+    Required: Required before enabling the Production Vercel cleanup cron;
+    must be at least 32 UTF-8 bytes.
+    Value source: Generate a unique high-entropy secret and configure it only
+    on the backend Vercel project. The cron sends it as an Authorization
+    bearer token; the backend rejects missing or invalid values.
+    Vercel environments: Set for Production. Do not enable a Preview cleanup
+    cron; Vercel scheduled jobs run against Production deployments. For any
+    manually invoked staging check, use a separate staging backend, bucket,
+    and secret.
+    Development: Optional; the scheduled endpoint returns 503 when unset.
+
+PRODUCTION VALUE CHECKLIST
+
+Frontend Vercel project:
+  [ ] VITE_API_URL
+  [ ] VITE_SUPABASE_URL
+  [ ] VITE_SUPABASE_ANON_KEY
+
+Backend/API Vercel project:
+  [ ] SUPABASE_DB_URL
+  [ ] JWT_SECRET
+  [ ] SUPABASE_URL
+  [ ] SUPABASE_SERVICE_ROLE_KEY
+  [ ] CLIENT_URL
+  [ ] CRON_SECRET (before enabling the pending-upload cleanup cron)
+  [ ] Read-only verify the existing employee credentials migration on the
+      verified Supabase project; do not rerun or recreate it
+  [ ] SUPABASE_REPORT_BUCKET=school-reports (recommended)
+  [ ] DB_POOL_SIZE=2 (recommended)
+
+MIGRATION SAFETY AND RECOVERY
+
+- Validate the migration against an isolated staging database first, after
+  taking a restorable backup. Do not use production for the first run.
+- Before applying it, inspect normalized usernames across users, teachers,
+  and staff. Resolve duplicate names and usernames whose trimmed, lowercased
+  length is outside 3-80 characters. The migration rejects both conditions.
+- Pause account creation, employee enrollment, and username changes while the
+  migration runs so backfill checks cannot race with application writes.
+- The SQL is transaction-wrapped. An error before COMMIT should roll back the
+  migration. The username backfill is conflict-safe after a successful run,
+  but record successful application in the deployment log before retrying.
+- `backend/src/scripts/migrate_employee_credentials.js` is the local MySQL
+  helper, not the Supabase migration. It checks `INFORMATION_SCHEMA.COLUMNS`
+  before using standard `ALTER TABLE ... ADD COLUMN` syntax. Do not run this
+  helper as part of the Supabase deployment verification.
+- There is no destructive down migration. After COMMIT, use a forward fix or
+  restore the pre-migration backup if necessary. Do not drop credential,
+  username-registry, or rate-limit tables after credentials have been issued.
+- After applying in staging, verify table/column presence, foreign keys,
+  indexes, registry ownership, and RLS behavior before deploying the matching
+  backend. Provision existing employees through authorized reset flows and
+  deliver temporary passwords only through an approved private channel.
+
+SECURITY AND SCOPE NOTES
+
+- The service-role key and database URL must exist only in backend/local
+  backend secret settings. Never use VITE_ for them.
+- VITE_SUPABASE_ANON_KEY is public by design; do not substitute a service-role
+  key.
+- The candidate nahome-new-app (itqaukmshfcafrunpbjl) has not been verified as
+  Production or Staging. Do not assign it to either environment based on its
+  name or prior documentation alone.
+- Preview must not use Production database or storage resources. Do not enable
+  Preview integration until a separate staging project and backend are verified.
+- Seeded system accounts are marked to require a password change by the
+  employee-individual-credentials migration. Confirm the new credentials have
+  been provisioned before exposing the app publicly.
+- The migration does not create employee passwords for existing teachers or
+  staff. Those accounts cannot sign in until an Administrator or in-scope
+  School Manager resets/provisions credentials for them. Deliver each
+  one-time password through an approved private channel, and require the
+  employee to change it at first sign-in.
+- The code uses custom JWT authentication; Supabase Auth credentials are not
+  required.
+- The requested frontend/src/lib/supabaseStorage.js path does not exist in
+  this checkout. The file is frontend/src/utils/supabaseStorage.js.
+- No local .env secrets or Vercel/Supabase live settings were read to create
+  this checklist.
+
+PASSWORD RECOVERY READINESS
+
+- Self-service password recovery is not implemented. The backend has no
+  recovery-token endpoint or configured email-delivery provider, and account
+  email addresses are not verified for recovery. Do not issue reset codes in
+  the browser or treat Supabase Auth as the recovery system for these custom
+  JWT accounts.
+- Safe interim procedure: an Administrator can reset system accounts through
+  User Management. An Administrator or in-scope School Manager can issue
+  temporary employee credentials through the employee account management
+  screens. The user must change a temporary password at the next sign-in.
+  Deliver temporary credentials only through an approved private channel.
+- If an Administrator is locked out, contact the designated system owner
+  through a trusted, out-of-band channel. Do not use direct database edits as
+  an ad hoc recovery procedure.
+- Before enabling self-service recovery, select and configure a trusted mail
+  provider, verify and bind each account's recovery address, implement
+  single-use expiring hashed tokens with uniform responses and shared
+  rate-limiting, and test the complete delivery/confirmation flow. Do not
+  configure provider credentials or deploy recovery changes until approved.
+
+SIGNED-UPLOAD CLEANUP
+
+- Report attachments upload first to a private `pending/<user-id>/` object
+  path, then are checked and moved to their final path after report submission.
+  The browser attempts cleanup on known request failures, but an abandoned
+  browser/session can leave pending objects behind.
+- A server-controlled cleanup endpoint is implemented and tested, but its
+  Vercel schedule is intentionally disabled until separately authorized and
+  a valid Production `CRON_SECRET` is confirmed. It considers only UUID
+  `.secure` objects at
+  `pending/<numeric-user-id>/<uuid>.secure` older than 24 hours. It paginates
+  listings, deletes in batches of at most 100, and caps each run at 1,000
+  candidates. Listing failures stop the run without deleting objects.
+- The cleanup path is restricted to `pending/`; finalized report attachments
+  are moved out of that prefix and are not eligible for deletion. Review
+  cleanup logs and storage usage after enabling the Production schedule.
+- Before enabling the Production cron, set a unique backend-only `CRON_SECRET`
+  of at least 32 UTF-8 bytes and verify that the scheduled route is deployed.
+  Do not enable a Preview cron. Retain the 24-hour policy only if it meets the
+  organization’s operational needs; pending uploads may be discarded after
+  that interval.

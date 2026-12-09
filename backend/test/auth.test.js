@@ -140,9 +140,11 @@ test('employee token is rejected when its record is missing or inactive', async 
 test('employee role and permissions come from trusted server data, not token claims', async () => {
   employeeRecord = {
     id: 7,
+    credential_id: 1,
     employee_code: 'T-007',
     full_name: 'Trusted Teacher',
-    custom_username: 'trusted.teacher',
+    username: 'trusted.teacher',
+    must_change_password: false,
     email: 'teacher@example.test',
     phone: '555-0100',
     status: 'Active',

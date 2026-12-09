@@ -4,9 +4,9 @@ import './CredentialsModal.css';
 
 /**
  * CredentialsModal — shown after creating a Teacher or Staff account.
- * Displays auto-generated username and default password with copy buttons.
+ * Displays one-time username and temporary password with copy buttons.
  */
-const CredentialsModal = ({ name, username, password, onClose }) => {
+const CredentialsModal = ({ name, username, password, title = 'Temporary Credentials', onClose }) => {
   const [copiedUser, setCopiedUser] = useState(false);
   const [copiedPw,   setCopiedPw]   = useState(false);
 
@@ -25,7 +25,7 @@ const CredentialsModal = ({ name, username, password, onClose }) => {
       <div className="modal animate-scale-in cred-modal">
         <div className="modal-header">
           <div>
-            <h3 className="modal-title">Account Created ✓</h3>
+            <h3 className="modal-title">{title}</h3>
             <p className="text-muted text-xs" style={{ marginTop: 3 }}>
               Hand these credentials to <strong>{name}</strong>
             </p>
@@ -36,7 +36,7 @@ const CredentialsModal = ({ name, username, password, onClose }) => {
         <div className="modal-body">
           <div className="cred-note">
             <span className="cred-note-icon">🔑</span>
-            The employee must change their password on first login.
+            The employee must change this temporary password at next sign-in.
           </div>
 
           <div className="cred-field">
@@ -55,7 +55,7 @@ const CredentialsModal = ({ name, username, password, onClose }) => {
           </div>
 
           <div className="cred-field">
-            <label className="cred-label"><MdLock /> Default Password</label>
+            <label className="cred-label"><MdLock /> Temporary Password</label>
             <div className="cred-value-row">
               <code className="cred-value">{password}</code>
               <button
