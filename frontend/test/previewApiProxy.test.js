@@ -120,3 +120,29 @@ test('proxyPreviewApiRequest blocks upstream SSO redirects without leaking redir
   assert.equal(res.statusCode, 503);
   assert.equal(JSON.parse(res.body).success, false);
 });
+
+test('proxyPreviewApiRequest returns 400 if runtime body parser rejects malformed input', async () => {
+  const res = createMockRes();
+  const req = {
+    method: 'POST',
+    url: '/api/auth/login',
+    headers: { 'content-type': 'application/json' },
+    readableEnded: true,
+    get body() {
+      throw new Error('Invalid JSON');
+    },
+  };
+
+  await proxyPreviewApiRequest(
+    req,
+    res,
+    {
+      VERCEL_ENV: 'preview',
+      BACKEND_PREVIEW_URL: validBackendOrigin,
+      BACKEND_PROTECTION_BYPASS_SECRET: 'test-bypass-secret',
+    }
+  );
+
+  assert.equal(res.statusCode, 400);
+  assert.equal(JSON.parse(res.body).success, false);
+});

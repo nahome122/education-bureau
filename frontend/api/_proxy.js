@@ -73,12 +73,6 @@ const readRequestBody = async (req) => {
   if (req.method === 'GET' || req.method === 'HEAD') {
     return undefined;
   }
-  if (Buffer.isBuffer(req.body)) {
-    return req.body;
-  }
-  if (typeof req.body === 'string') {
-    return Buffer.from(req.body);
-  }
   if (!req.readableEnded && typeof req[Symbol.asyncIterator] === 'function') {
     const chunks = [];
     for await (const chunk of req) {
@@ -88,8 +82,15 @@ const readRequestBody = async (req) => {
       return Buffer.concat(chunks);
     }
   }
-  if (req.body !== undefined && req.body !== null) {
-    return Buffer.from(JSON.stringify(req.body));
+  const parsedBody = req.body;
+  if (Buffer.isBuffer(parsedBody)) {
+    return parsedBody;
+  }
+  if (typeof parsedBody === 'string') {
+    return Buffer.from(parsedBody);
+  }
+  if (parsedBody !== undefined && parsedBody !== null) {
+    return Buffer.from(JSON.stringify(parsedBody));
   }
   return undefined;
 };
@@ -143,8 +144,17 @@ export const proxyPreviewApiRequest = async (
     });
   }
 
+  let body;
   try {
-    const body = await readRequestBody(req);
+    body = await readRequestBody(req);
+  } catch {
+    return sendJson(res, 400, {
+      success: false,
+      message: 'Invalid request body.',
+    });
+  }
+
+  try {
     const upstreamRes = await fetchImpl(upstreamUrl, {
       method: req.method || 'GET',
       headers: buildUpstreamRequestHeaders(req.headers, bypassSecret),
