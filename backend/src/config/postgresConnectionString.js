@@ -29,10 +29,29 @@ const validatePostgresConnectionString = (connectionString) => {
   }
 };
 
-const getPoolConnectionString = (connectionString, vercelEnv) => (
-  vercelEnv === 'preview'
+const isPreviewDeployment = (vercelEnv, isVercel) => (
+  vercelEnv === 'preview' ||
+  (isVercel && !['production', 'development'].includes(vercelEnv))
+);
+
+const getPoolConnectionString = (connectionString, vercelEnv, isVercel = false) => (
+  isPreviewDeployment(vercelEnv, isVercel)
     ? validatePostgresConnectionString(connectionString)
     : connectionString
 );
 
-module.exports = { getPoolConnectionString };
+const getPoolConnectionConfig = (connectionString, vercelEnv, ssl, isVercel = false) => {
+  if (!isPreviewDeployment(vercelEnv, isVercel)) {
+    return { connectionString, ssl };
+  }
+
+  const { parse: parseConnectionString } = require('pg-connection-string');
+  return {
+    ...parseConnectionString(
+      getPoolConnectionString(connectionString, vercelEnv, isVercel)
+    ),
+    ssl,
+  };
+};
+
+module.exports = { getPoolConnectionString, getPoolConnectionConfig };

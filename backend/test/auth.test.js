@@ -117,6 +117,10 @@ test('PostgreSQL TLS cannot be disabled in production but remains configurable l
     /PGSSLMODE=disable is not allowed in production/
   );
   assert.equal(resolvePostgresSsl('disable', 'development'), false);
+  assert.deepEqual(
+    resolvePostgresSsl(undefined, 'production', 'test-root-certificate'),
+    { ca: 'test-root-certificate', rejectUnauthorized: true }
+  );
 });
 
 test('employee token is rejected when its record is missing or inactive', async (t) => {

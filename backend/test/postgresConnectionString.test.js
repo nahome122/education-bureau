@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { getPoolConnectionString } =
+const { getPoolConnectionString, getPoolConnectionConfig } =
   require('../src/config/postgresConnectionString');
 
 const stagingHost = 'aws-1-eu-west-1.pooler.supabase.com';
@@ -27,6 +27,20 @@ test('rejects a URI whose PostgreSQL host parameter overrides its URL hostname',
       `postgresql://staging_user:fake-test-password@${stagingHost}:6543/postgres?host=base`,
       'preview'
     ),
+    genericError
+  );
+});
+
+test('Preview host validation remains enabled when Vercel environment is absent or invalid', () => {
+  const invalidUrl =
+    'postgresql://staging_user:fake-test-password@base:6543/postgres';
+
+  assert.throws(
+    () => getPoolConnectionString(invalidUrl, undefined, true),
+    genericError
+  );
+  assert.throws(
+    () => getPoolConnectionString(invalidUrl, 'unexpected', true),
     genericError
   );
 });
@@ -78,4 +92,27 @@ test('preserves non-Preview connection strings without applying Preview validati
   assert.equal(getPoolConnectionString(existingUrl, 'production'), existingUrl);
   assert.equal(getPoolConnectionString(existingUrl, 'development'), existingUrl);
   assert.equal(getPoolConnectionString(existingUrl, undefined), existingUrl);
+});
+
+test('Preview pool TLS options override SSL modes from the connection URI', () => {
+  const ssl = { ca: 'test-root-certificate', rejectUnauthorized: true };
+  const poolConfig = getPoolConnectionConfig(
+    `${validUrl}?sslmode=disable`,
+    'preview',
+    ssl
+  );
+
+  assert.equal(poolConfig.host, stagingHost);
+  assert.equal(poolConfig.ssl, ssl);
+  assert.equal(poolConfig.connectionString, undefined);
+});
+
+test('Production preserves connection-string pool configuration', () => {
+  const connectionString = `${validUrl}?sslmode=disable`;
+  const ssl = true;
+
+  assert.deepEqual(
+    getPoolConnectionConfig(connectionString, 'production', ssl, true),
+    { connectionString, ssl }
+  );
 });

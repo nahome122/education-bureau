@@ -92,6 +92,28 @@ test('production schema readiness rejects missing employee credential columns', 
   }
 });
 
+test('readiness failure diagnostics distinguish TLS without exposing the error', () => {
+  const { getReadinessFailureCategory } =
+    require('../src/config/schemaReadiness');
+
+  assert.equal(
+    getReadinessFailureCategory(new Error('self-signed certificate in certificate chain')),
+    'tls_certificate'
+  );
+  assert.equal(
+    getReadinessFailureCategory({ code: 'ENOTFOUND', message: 'database host unavailable' }),
+    'dns'
+  );
+  assert.equal(
+    getReadinessFailureCategory({ code: '28P01' }),
+    'authentication'
+  );
+  assert.equal(
+    getReadinessFailureCategory(new Error('Production database schema is incomplete.')),
+    'schema'
+  );
+});
+
 test('Vercel does not schedule pending-upload cleanup without authorization', () => {
   const config = JSON.parse(fs.readFileSync(
     path.join(__dirname, '..', 'vercel.json'),

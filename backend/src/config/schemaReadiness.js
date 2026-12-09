@@ -38,4 +38,43 @@ const assertProductionSchemaReady = (missingTables, missingCredentialColumns) =>
   return missing;
 };
 
-module.exports = { getCredentialSchemaGaps, assertProductionSchemaReady };
+const getReadinessFailureCategory = (error) => {
+  const code = error && typeof error.code === 'string' ? error.code : '';
+  const message = error && typeof error.message === 'string' ? error.message : '';
+
+  if (
+    code === 'SELF_SIGNED_CERT_IN_CHAIN' ||
+    code === 'DEPTH_ZERO_SELF_SIGNED_CERT' ||
+    code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' ||
+    code === 'ERR_TLS_CERT_ALTNAME_INVALID' ||
+    /self-signed certificate|certificate.*(verify|trust)/i.test(message)
+  ) {
+    return 'tls_certificate';
+  }
+  if (/^(?:ERR_SSL_|ERR_TLS_|CERT_|EPROTO)/.test(code)) {
+    return 'tls';
+  }
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') {
+    return 'dns';
+  }
+  if (/^(?:ECONNREFUSED|ETIMEDOUT|ECONNRESET|ENETUNREACH|EHOSTUNREACH|08)/.test(code)) {
+    return 'network';
+  }
+  if (code === '28P01') {
+    return 'authentication';
+  }
+  if (
+    code === '42P01' ||
+    code === '42703' ||
+    message.startsWith('Production database schema is incomplete')
+  ) {
+    return 'schema';
+  }
+  return 'database';
+};
+
+module.exports = {
+  getCredentialSchemaGaps,
+  assertProductionSchemaReady,
+  getReadinessFailureCategory,
+};

@@ -175,7 +175,20 @@ BACKEND VERCEL PROJECT
     PGSSLMODE=disable in production.
     Development: Avoid disabling TLS when connecting to Supabase.
 
-15. DATABASE_URL
+15. SUPABASE_DB_CA_CERT
+    Component: Backend/API PostgreSQL TLS
+    Public or secret: Public certificate; not a credential.
+    Required: Required in Preview when the database server certificate is not
+    trusted by the Node.js runtime's default certificate authorities.
+    Value source: Download the root certificate for the Preview Supabase
+    project from Database Settings > SSL Configuration. Store the PEM value
+    only in the Preview environment.
+    Vercel environments: Preview only. Do not copy the Preview certificate
+    into Production.
+    Development: Optional; use only the root certificate for the selected
+    development database.
+
+16. DATABASE_URL
     Component: Backend/API database connection and migration scripts
     Public or secret: Secret when it contains database credentials.
     Required: Optional alias; the runtime accepts it as PostgreSQL only when
@@ -189,7 +202,7 @@ BACKEND VERCEL PROJECT
 
 PLATFORM-MANAGED OR LOCAL-ONLY BACKEND SETTINGS
 
-16. NODE_ENV
+17. NODE_ENV
     Component: Backend/API runtime
     Public or secret: Not a secret.
     Required: No manual value normally required; managed by the deployment
@@ -198,7 +211,7 @@ PLATFORM-MANAGED OR LOCAL-ONLY BACKEND SETTINGS
     Development: Local development uses development mode.
     Do not copy NODE_ENV=development from backend/.env.example into Production.
 
-17. PORT
+18. PORT
     Component: Backend/API local server
     Public or secret: Not a secret.
     Required: Not required for the Vercel serverless API function; local server
@@ -207,7 +220,7 @@ PLATFORM-MANAGED OR LOCAL-ONLY BACKEND SETTINGS
     specific runtime requires it.
     Development: Optional local setting.
 
-18. REPORT_UPLOAD_DIR
+19. REPORT_UPLOAD_DIR
     Component: Backend/API local file-storage fallback
     Public or secret: Local filesystem path; not a credential.
     Required: Optional; used only for the local-storage fallback.
