@@ -63,9 +63,11 @@ const Teachers = () => {
   useEffect(() => { fetchData(); }, [fetchData]);
 
   useEffect(() => {
-    getSchools({ limit: 100 }).then(({ data }) => { if (data.success) setSchools(data.data); }).catch(() => {});
+    if (isAdmin) {
+      getSchools({ limit: 100 }).then(({ data }) => { if (data.success) setSchools(data.data); }).catch(() => {});
+    }
     getDepartments().then(({ data }) => { if (data.success) setDepartments(data.data); }).catch(() => {});
-  }, []);
+  }, [isAdmin]);
 
   const openAdd  = () => { setEditItem(null); setForm({ ...EMPTY, tid: `TCH${String(Date.now()).slice(-5)}`, ...(scopedSchoolId ? { school_id: String(scopedSchoolId) } : {}) }); setFormErrors({}); setShowModal(true); };
   const openEdit = (t) => {

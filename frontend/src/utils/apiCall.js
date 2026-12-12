@@ -151,6 +151,7 @@ export const deletePosition = (id)    => call(() => api.delete(`/positions/${id}
 
 // ─── TRANSFERS ────────────────────────────────────────────────────────────────
 export const getTransfers         = (p = {}) => call(() => api.get(`/transfers?${qs(p)}`),         () => mock.mockGetTransfers(p));
+export const getTransferSchools   = ()       => call(() => api.get('/transfers/schools'),           () => mock.mockGetSchools({ limit: 200, status: 'Active' }));
 export const createTransfer       = (body)   => call(() => api.post('/transfers', body),            () => mock.mockCreateTransfer(body));
 export const updateTransferStatus = (id, b)  => call(() => api.patch(`/transfers/${id}/status`, b), () => mock.mockUpdateTransferStatus(id, b));
 export const clearTransferHistory = () => call(() => api.delete('/transfers/history'), () => mock.mockClearTransferHistory());

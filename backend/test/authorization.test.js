@@ -44,6 +44,9 @@ const pool = {
       lastDepartmentQuery = { sql, params };
       return [[], []];
     }
+    if (sql.includes('SELECT id, name FROM schools WHERE status =')) {
+      return [[{ id: 3, name: 'Test School A' }, { id: 4, name: 'Test School B' }], []];
+    }
     if (sql.includes('FROM schools s WHERE') || sql.includes('FROM positions p')) {
       return [[], []];
     }
@@ -75,6 +78,7 @@ app.use('/api/schools', require('../src/routes/schools'));
 app.use('/api/departments', require('../src/routes/departments'));
 app.use('/api/positions', require('../src/routes/positions'));
 app.use('/api/reports', require('../src/routes/reports'));
+app.use('/api/transfers', require('../src/routes/transfers'));
 
 const employeeToken = (employeeType) => jwt.sign({
   id: `emp_${employeeType}_7`,
@@ -425,6 +429,32 @@ test('user transaction routes return a controlled error when connection acquisit
   } finally {
     failConnectionAcquisition = false;
     systemUser = null;
+    await new Promise((resolve, reject) => {
+      server.close((error) => error ? reject(error) : resolve());
+    });
+  }
+});
+
+test('employees can list active destination school names for transfers without full school access', async () => {
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+
+  try {
+    const { port } = server.address();
+    const unauth = await fetch(`http://127.0.0.1:${port}/api/transfers/schools`);
+    assert.equal(unauth.status, 401);
+
+    const empRes = await fetch(`http://127.0.0.1:${port}/api/transfers/schools`, {
+      headers: { Authorization: `Bearer ${employeeToken('teacher')}` },
+    });
+    assert.equal(empRes.status, 200);
+    const body = await empRes.json();
+    assert.equal(body.success, true);
+    assert.deepEqual(body.data, [
+      { id: 3, name: 'Test School A' },
+      { id: 4, name: 'Test School B' },
+    ]);
+  } finally {
     await new Promise((resolve, reject) => {
       server.close((error) => error ? reject(error) : resolve());
     });

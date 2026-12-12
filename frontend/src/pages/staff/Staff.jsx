@@ -55,9 +55,11 @@ const Staff = () => {
   useEffect(() => { fetchData(); }, [fetchData]);
 
   useEffect(() => {
-    getSchools({ limit: 100 }).then(({ data }) => { if (data.success) setSchools(data.data); }).catch(() => {});
+    if (isAdmin) {
+      getSchools({ limit: 100 }).then(({ data }) => { if (data.success) setSchools(data.data); }).catch(() => {});
+    }
     getDepartments().then(({ data }) => { if (data.success) setDepartments(data.data); }).catch(() => {});
-  }, []);
+  }, [isAdmin]);
 
   const openAdd = () => {
     setEditItem(null);

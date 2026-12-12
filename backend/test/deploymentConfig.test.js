@@ -71,6 +71,25 @@ test('production requires Supabase Storage configuration', () => {
   });
 });
 
+test('reportStorage trims trailing newlines and whitespace from SUPABASE_REPORT_BUCKET', () => {
+  withEnvironment({
+    NODE_ENV: 'test',
+    SUPABASE_URL: 'https://example.supabase.co\n',
+    SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-key',
+    SUPABASE_REPORT_BUCKET: 'school-reports\\n\r\n ',
+  }, () => {
+    const storagePath = require.resolve('../src/config/reportStorage');
+    delete require.cache[storagePath];
+    try {
+      const storage = require(storagePath);
+      assert.equal(storage.bucket, 'school-reports');
+      assert.equal(storage.configured, true);
+    } finally {
+      delete require.cache[storagePath];
+    }
+  });
+});
+
 test('production schema readiness rejects missing employee credential columns', () => {
   const { getCredentialSchemaGaps, assertProductionSchemaReady } =
     require('../src/config/schemaReadiness');

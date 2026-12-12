@@ -72,8 +72,13 @@ export const AuthProvider = ({ children }) => {
   }, [applyEmpProfileOverride]);
 
   const logout = useCallback(() => {
-    if (token && !isMock) {
-      api.post('/auth/logout').catch((err) => {
+    const activeToken = token || localStorage.getItem('tsms_token') || sessionStorage.getItem('tsms_token');
+    if (activeToken && !isMock) {
+      api.post(
+        '/auth/logout',
+        {},
+        { headers: { Authorization: `Bearer ${activeToken}` } }
+      ).catch((err) => {
         console.error('Could not record logout:', err.response?.data?.message || err.message);
       });
     }

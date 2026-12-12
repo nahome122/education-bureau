@@ -1,14 +1,21 @@
 require('dotenv').config();
 const { createClient } = require('@supabase/supabase-js');
 
-const bucket = process.env.SUPABASE_REPORT_BUCKET || 'school-reports';
-const configured = Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
+const normalizeEnvValue = (value) =>
+  typeof value === 'string'
+    ? value.replace(/\\r\\n|\\n|\\r/g, '').trim()
+    : '';
+
+const bucket = normalizeEnvValue(process.env.SUPABASE_REPORT_BUCKET) || 'school-reports';
+const supabaseUrl = normalizeEnvValue(process.env.SUPABASE_URL);
+const serviceRoleKey = normalizeEnvValue(process.env.SUPABASE_SERVICE_ROLE_KEY);
+const configured = Boolean(supabaseUrl && serviceRoleKey);
 if (process.env.NODE_ENV === 'production' && !configured) {
   throw new Error('Production requires SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY for report storage.');
 }
 
 const supabase = configured
-  ? createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, {
+  ? createClient(supabaseUrl, serviceRoleKey, {
       auth: { autoRefreshToken: false, persistSession: false },
     })
   : null;
