@@ -177,14 +177,16 @@ BACKEND VERCEL PROJECT
 
 15. SUPABASE_DB_CA_CERT
     Component: Backend/API PostgreSQL TLS
-    Public or secret: Public certificate; not a credential.
-    Required: Required in Preview when the database server certificate is not
-    trusted by the Node.js runtime's default certificate authorities.
-    Value source: Download the root certificate for the Preview Supabase
-    project from Database Settings > SSL Configuration. Store the PEM value
-    only in the Preview environment.
-    Vercel environments: Preview only. Do not copy the Preview certificate
-    into Production.
+    Public or secret: Public root CA certificate (PEM); not a credential.
+    Required: Required in Preview and Production when connecting to the
+    Supabase pooler whose root CA (Supabase Root 2021 CA) is not trusted by
+    Node.js's built-in certificate bundle.
+    Value source: Download the Root CA PEM certificate for the target Supabase
+    project from Supabase Dashboard > Project Settings > Database > SSL
+    Configuration (`Supabase Root 2021 CA`). Store the Preview certificate in
+    Preview and the Production project's own Root CA PEM in Production; never
+    copy secrets or connection strings across environments.
+    Vercel environments: Preview and Production.
     Development: Optional; use only the root certificate for the selected
     development database.
 
@@ -315,15 +317,95 @@ Frontend Vercel project:
 
 Backend/API Vercel project:
   [ ] SUPABASE_DB_URL
+  [ ] SUPABASE_DB_CA_CERT (Production Root CA PEM from Database > SSL Configuration)
   [ ] JWT_SECRET
   [ ] SUPABASE_URL
   [ ] SUPABASE_SERVICE_ROLE_KEY
-  [ ] CLIENT_URL
+  [ ] CLIENT_URL (exact Production frontend origin without path, e.g. https://education-bureau.vercel.app)
   [ ] CRON_SECRET (before enabling the pending-upload cleanup cron)
-  [ ] Read-only verify the existing employee credentials migration on the
-      verified Supabase project; do not rerun or recreate it
+  [ ] Read-only verify the Production schema and migrations (`20261205110000_employee_individual_credentials.sql`
+      and `20261209210500_fix_update_updated_at_search_path.sql`) on `itqaukmshfcafrunpbjl`; do not rerun
   [ ] SUPABASE_REPORT_BUCKET=school-reports (recommended)
   [ ] DB_POOL_SIZE=2 (recommended)
+
+READ-ONLY PRODUCTION SCHEMA AUDIT SQL (Supabase `itqaukmshfcafrunpbjl`)
+
+Execute strictly as read-only SELECT queries in the Production Supabase SQL
+Editor before promoting `security-deployment-fixes` to Production:
+
+1. Verify all 17 required tables and RLS enabled:
+   SELECT c.relname AS table_name, c.relrowsecurity AS rls_enabled
+   FROM pg_class c
+   JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE n.nspname = 'public' AND c.relkind = 'r'
+     AND c.relname = ANY (ARRAY[
+       'roles','schools','departments','positions','users','teachers','staff',
+       'employee_credentials','account_usernames','auth_rate_limit_buckets',
+       'attendance','login_logs','transfers','employee_transfer_history_clears',
+       'school_manager_assignments','school_reports','school_report_events'
+     ])
+   ORDER BY c.relname;
+
+2. Verify `users.must_change_password` and credential tables:
+   SELECT table_name, column_name, data_type, is_nullable, column_default
+   FROM information_schema.columns
+   WHERE table_schema = 'public'
+     AND (
+       (table_name = 'users' AND column_name = 'must_change_password') OR
+       table_name IN ('employee_credentials', 'account_usernames', 'auth_rate_limit_buckets')
+     )
+   ORDER BY table_name, ordinal_position;
+
+3. Verify restrictive backend-only RLS policies on all 17 tables:
+   SELECT tablename, policyname, permissive, roles, cmd, qual, with_check
+   FROM pg_policies
+   WHERE schemaname = 'public'
+     AND policyname = 'backend_only_deny_client_access'
+   ORDER BY tablename;
+
+4. Verify unique constraints/indexes, triggers, and hardened `update_updated_at()`:
+   SELECT indexname, tablename, indexdef
+   FROM pg_indexes
+   WHERE schemaname = 'public'
+     AND tablename IN (
+       'roles','schools','users','teachers','staff','employee_credentials',
+       'account_usernames','auth_rate_limit_buckets','attendance',
+       'school_manager_assignments','school_reports','school_report_events'
+     )
+   ORDER BY tablename, indexname;
+
+   SELECT p.proname, p.proconfig
+   FROM pg_proc p
+   JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public' AND p.proname = 'update_updated_at';
+
+   SELECT event_object_table AS table_name, trigger_name, action_statement
+   FROM information_schema.triggers
+   WHERE trigger_schema = 'public' AND trigger_name = 'set_updated_at'
+   ORDER BY event_object_table;
+
+5. Verify private `school-reports` Storage bucket and migration history:
+   SELECT id, name, public, file_size_limit, allowed_mime_types
+   FROM storage.buckets
+   WHERE id = 'school-reports';
+
+   SELECT version, name
+   FROM supabase_migrations.schema_migrations
+   ORDER BY version;
+
+FRONTEND/BACKEND PRODUCTION COMPATIBILITY AND ROLLBACK CHECKLIST
+
+- Verify `wachale_woreda.edu.office` Production `VITE_API_URL` (currently flagged
+  for review due to 121-day age) points to the active Production backend API
+  (`https://wachale-woreda-backend.vercel.app/api`) and NOT a legacy Render URL.
+  `frontend/api/_proxy.js` intentionally returns 404 outside `VERCEL_ENV=preview`.
+- Verify `wachale-woreda-backend` Production `CLIENT_URL` contains the exact
+  Production frontend origin (`https://education-bureau.vercel.app`).
+- Pre-promotion Rollback Targets (captured 2026-12-12):
+  - Backend Production (`wachale-woreda-backend`): `dpl_DLn4YG2mcvzi4d41KdQiQbtksNGs`
+    (`https://wachale-woreda-backend-9ag9itxbj.vercel.app`)
+  - Frontend Production (`wachale_woreda.edu.office`): `dpl_f9xo3g3eB5o2p63S2FJc782mieZJ`
+    (`https://wachaleworedaeduoffice-1vi3mepex.vercel.app`)
 
 MIGRATION SAFETY AND RECOVERY
 
