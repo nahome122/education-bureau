@@ -122,10 +122,18 @@ test('PostgreSQL TLS cannot be disabled in production but remains configurable l
     { ca: 'test-root-certificate', rejectUnauthorized: true }
   );
   assert.deepEqual(
-    resolvePostgresSsl(undefined, 'production', 'line-1\\nline-2\\r\\nline-3'),
-    { ca: 'line-1\nline-2\nline-3', rejectUnauthorized: true }
+    resolvePostgresSsl(undefined, 'production', '  line-1\\nline-2\\r\\nline-3\\rline-4\r\nline-5\rline-6  '),
+    { ca: 'line-1\nline-2\nline-3\nline-4\nline-5\nline-6', rejectUnauthorized: true }
   );
   assert.equal(resolvePostgresSsl(undefined, 'production', '   '), true);
+  assert.equal(resolvePostgresSsl(undefined, 'production', '\r\n\t '), true);
+  assert.deepEqual(
+    resolvePostgresSsl('no-verify', 'production', 'test-root-certificate'),
+    { ca: 'test-root-certificate', rejectUnauthorized: true }
+  );
+  assert.equal(resolvePostgresSsl('no-verify', 'production'), true);
+  assert.equal(resolvePostgresSsl('allow', 'production'), true);
+  assert.equal(resolvePostgresSsl('prefer', 'production'), true);
 });
 
 test('employee token is rejected when its record is missing or inactive', async (t) => {

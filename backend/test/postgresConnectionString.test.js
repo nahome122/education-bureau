@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { Client } = require('pg');
 const { getPoolConnectionString, getPoolConnectionConfig } =
   require('../src/config/postgresConnectionString');
 
@@ -107,12 +108,34 @@ test('Preview pool TLS options override SSL modes from the connection URI', () =
   assert.equal(poolConfig.connectionString, undefined);
 });
 
-test('Production preserves connection-string pool configuration', () => {
-  const connectionString = `${validUrl}?sslmode=disable`;
-  const ssl = true;
+test('Production pool TLS options override SSL modes from the connection URI', () => {
+  const productionHost = 'db.example.test';
+  const productionUrl = `postgresql://prod_user:fake-prod-password@${productionHost}:6543/postgres`;
+  const sslWithCert = { ca: 'prod-root-certificate', rejectUnauthorized: true };
 
-  assert.deepEqual(
-    getPoolConnectionConfig(connectionString, 'production', ssl, true),
-    { connectionString, ssl }
+  for (const sslMode of ['disable', 'no-verify', 'require']) {
+    const poolConfig = getPoolConnectionConfig(
+      `${productionUrl}?sslmode=${sslMode}&pgbouncer=true`,
+      'production',
+      sslWithCert,
+      true
+    );
+
+    assert.equal(poolConfig.host, productionHost);
+    assert.equal(poolConfig.pgbouncer, 'true');
+    assert.equal(poolConfig.ssl, sslWithCert);
+    assert.equal(poolConfig.connectionString, undefined);
+
+    const client = new Client(poolConfig);
+    assert.deepEqual(client.connectionParameters.ssl, sslWithCert);
+  }
+
+  const defaultTlsConfig = getPoolConnectionConfig(
+    `${productionUrl}?sslmode=disable`,
+    'production',
+    true,
+    true
   );
+  assert.equal(defaultTlsConfig.ssl, true);
+  assert.equal(new Client(defaultTlsConfig).connectionParameters.ssl, true);
 });

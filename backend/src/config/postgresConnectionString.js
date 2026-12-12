@@ -41,10 +41,6 @@ const getPoolConnectionString = (connectionString, vercelEnv, isVercel = false) 
 );
 
 const getPoolConnectionConfig = (connectionString, vercelEnv, ssl, isVercel = false) => {
-  if (!isPreviewDeployment(vercelEnv, isVercel)) {
-    return { connectionString, ssl };
-  }
-
   const { parse: parseConnectionString } = require('pg-connection-string');
   return {
     ...parseConnectionString(

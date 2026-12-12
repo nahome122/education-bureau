@@ -11,7 +11,9 @@ const resolvePostgresSsl = (sslMode, nodeEnv, rootCertificate) => {
   }
 
   if (typeof rootCertificate === 'string') {
-    const normalizedCertificate = rootCertificate.replace(/\\r\\n|\\n|\r\n/g, '\n').trim();
+    const normalizedCertificate = rootCertificate
+      .replace(/\\r\\n|\\n|\\r|\r\n|\r/g, '\n')
+      .trim();
     if (normalizedCertificate) {
       return {
         ca: normalizedCertificate,
