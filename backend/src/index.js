@@ -65,6 +65,7 @@ app.use('/api/transfers',   require('./routes/transfers'));
 app.use('/api/reports',     require('./routes/reports'));
 app.use('/api/school-reports', require('./routes/schoolReports'));
 app.use('/api/maintenance', require('./routes/maintenance'));
+app.use('/api/maintenance', require('./routes/stagingCleanup'));
 app.use('/api/history',      require('./routes/history'));
 app.use('/api/settings',     require('./routes/settings'));
 

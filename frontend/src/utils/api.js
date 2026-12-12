@@ -63,7 +63,9 @@ api.interceptors.response.use(
 
     // ── 403 Forbidden ──
     if (status === 403) {
-      toast.error('Access denied — you do not have permission for this action.', { id: 'forbidden' });
+      if (!error.config?.suppressForbiddenToast) {
+        toast.error('Access denied — you do not have permission for this action.', { id: 'forbidden' });
+      }
       return Promise.reject(error);
     }
 

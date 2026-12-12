@@ -233,6 +233,13 @@ export const getMyAttendance = (user, p = {}) =>
     () => mock.mockGetMyAttendance(user, p)
   );
 
+// ─── MAINTENANCE (STAGING PREVIEW ONLY) ──────────────────────────────────────
+export const getStagingE2ECleanupPreview = (p = {}) =>
+  api.get(`/maintenance/staging-e2e-cleanup?${qs(p)}`, { suppressForbiddenToast: true });
+
+export const executeStagingE2ECleanup = (body) =>
+  api.post('/maintenance/staging-e2e-cleanup', body);
+
 // ─── UTIL ─────────────────────────────────────────────────────────────────────
 const clean = (o = {}) => {
   const out = {};
