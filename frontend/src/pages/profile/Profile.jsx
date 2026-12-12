@@ -11,7 +11,9 @@ import './Profile.css';
 
 // ── Photo key — shared with IdCards ──────────────────────────────────────────
 const getPhotoKey = (user) => {
-  if (user?.emp_type && user?.emp_id) return `tsms_photo_${user.emp_type}_${user.emp_id}`;
+  const employeeType = user?.employee_type || user?.emp_type;
+  const employeeId = user?.employee_id ?? user?.emp_id;
+  if (employeeType && employeeId != null) return `tsms_photo_${employeeType}_${employeeId}`;
   return `tsms_profile_photo_${user?.id}`;
 };
 
@@ -166,7 +168,7 @@ const Profile = ({ pageTitle = 'My Profile' }) => {
     e.preventDefault();
     const errs = {};
     if (!pwForm.current)                         errs.current  = 'Current password required.';
-    if (!pwForm.next || pwForm.next.length < 6)  errs.next     = 'Min. 6 characters.';
+    if (!pwForm.next || pwForm.next.length < 8)  errs.next     = 'Min. 8 characters.';
     if (pwForm.next !== pwForm.confirm)           errs.confirm  = 'Passwords do not match.';
     if (Object.keys(errs).length) { setPwErrors(errs); return; }
 
@@ -396,7 +398,7 @@ const Profile = ({ pageTitle = 'My Profile' }) => {
               <form onSubmit={handleChangePw} style={{ maxWidth: 440 }}>
                 {[
                   { key: 'current', label: 'Current Password',  placeholder: 'Enter current password' },
-                  { key: 'next',    label: 'New Password',       placeholder: 'Min. 6 characters' },
+                  { key: 'next',    label: 'New Password',  placeholder: 'Min. 8 characters' },
                   { key: 'confirm', label: 'Confirm New Password', placeholder: 'Repeat new password' },
                 ].map(({ key, label, placeholder }) => (
                   <div key={key} className="form-group mb-md">

@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const jwt = require('jsonwebtoken');
+const tls = require('node:tls');
 
 const testSecret = crypto.randomBytes(32).toString('hex');
 process.env.JWT_SECRET = testSecret;
@@ -117,6 +118,57 @@ test('PostgreSQL TLS cannot be disabled in production but remains configurable l
     /PGSSLMODE=disable is not allowed in production/
   );
   assert.equal(resolvePostgresSsl('disable', 'development'), false);
+  assert.deepEqual(
+    resolvePostgresSsl(undefined, 'production', 'test-root-certificate'),
+    { ca: 'test-root-certificate', rejectUnauthorized: true }
+  );
+  assert.deepEqual(
+    resolvePostgresSsl(undefined, 'production', '  line-1\\nline-2\\r\\nline-3\\rline-4\r\nline-5\rline-6  '),
+    { ca: 'line-1\nline-2\nline-3\nline-4\nline-5\nline-6', rejectUnauthorized: true }
+  );
+  assert.equal(resolvePostgresSsl(undefined, 'production', '   '), true);
+  assert.equal(resolvePostgresSsl(undefined, 'production', '\r\n\t '), true);
+  assert.deepEqual(
+    resolvePostgresSsl('no-verify', 'production', 'test-root-certificate'),
+    { ca: 'test-root-certificate', rejectUnauthorized: true }
+  );
+  assert.equal(resolvePostgresSsl('no-verify', 'production'), true);
+  assert.equal(resolvePostgresSsl('allow', 'production'), true);
+  assert.equal(resolvePostgresSsl('prefer', 'production'), true);
+
+  const samplePem = tls.rootCertificates[0].trim();
+  const escapedQuotedPem = `"${samplePem.replace(/\n/g, '\\n')}"`;
+  assert.deepEqual(
+    resolvePostgresSsl(undefined, 'production', escapedQuotedPem),
+    { ca: samplePem, rejectUnauthorized: true }
+  );
+
+  const bundlePem = `${samplePem}\n${tls.rootCertificates[1].trim()}`;
+  assert.deepEqual(
+    resolvePostgresSsl(undefined, 'production', bundlePem),
+    { ca: bundlePem, rejectUnauthorized: true }
+  );
+
+  assert.throws(
+    () => resolvePostgresSsl(undefined, 'production', '-----BEGIN CERTIFICATE-----\nMIIB'),
+    /not a complete PEM certificate/
+  );
+  assert.throws(
+    () => resolvePostgresSsl(
+      undefined,
+      'production',
+      `${samplePem}\n-----BEGIN CERTIFICATE-----\ntruncated`
+    ),
+    /not a complete PEM certificate/
+  );
+  assert.throws(
+    () => resolvePostgresSsl(
+      undefined,
+      'production',
+      '-----BEGIN CERTIFICATE-----\nINVALIDDATA\n-----END CERTIFICATE-----'
+    ),
+    /invalid X\.509 PEM certificate/
+  );
 });
 
 test('employee token is rejected when its record is missing or inactive', async (t) => {
@@ -140,9 +192,11 @@ test('employee token is rejected when its record is missing or inactive', async 
 test('employee role and permissions come from trusted server data, not token claims', async () => {
   employeeRecord = {
     id: 7,
+    credential_id: 1,
     employee_code: 'T-007',
     full_name: 'Trusted Teacher',
-    custom_username: 'trusted.teacher',
+    username: 'trusted.teacher',
+    must_change_password: false,
     email: 'teacher@example.test',
     phone: '555-0100',
     status: 'Active',

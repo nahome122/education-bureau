@@ -2,15 +2,25 @@ const router = require('express').Router();
 const { body } = require('express-validator');
 const { pool, dbError } = require('../config/database');
 const { authenticate, authorize } = require('../middleware/auth');
+const createDatabaseRateLimiter = require('../middleware/databaseRateLimiter');
+const { jwtSecret } = require('../config/jwtSecret');
 const validate = require('../middleware/validate');
 const { requireSchoolManagerAssignment, schoolIdForRequest } = require('../middleware/schoolScope');
+const { issueEmployeeCredentials } = require('../utils/employeeCredentials');
 
 const ADMIN   = 'Administrator';
 const MANAGER = 'SchoolManager';
 const OFFICER = 'AttendanceOfficer';
+const employeeEnrollmentRateLimit = createDatabaseRateLimiter(pool, jwtSecret, {
+  windowMs: 60 * 60 * 1000,
+  buckets: (req, ip) => [{
+    key: `employee-enrollment:${req.user.id}:${ip}`,
+    limit: 20,
+  }],
+});
 
 // GET /api/teachers
-router.get('/', authenticate, requireSchoolManagerAssignment, async (req, res) => {
+router.get('/', authenticate, authorize(ADMIN, MANAGER, OFFICER), requireSchoolManagerAssignment, async (req, res) => {
   try {
     const search = req.query.search ? `%${req.query.search}%` : '%';
     const status = req.query.status || null;
@@ -55,7 +65,7 @@ router.get('/', authenticate, requireSchoolManagerAssignment, async (req, res) =
 });
 
 // POST /api/teachers
-router.post('/', authenticate, authorize(ADMIN, MANAGER), requireSchoolManagerAssignment,
+router.post('/', authenticate, authorize(ADMIN, MANAGER), requireSchoolManagerAssignment, employeeEnrollmentRateLimit,
   [
     body('name').trim().notEmpty().withMessage('Teacher name required.'),
     body('tid').trim().notEmpty().withMessage('Teacher ID required.'),
@@ -80,7 +90,12 @@ router.post('/', authenticate, authorize(ADMIN, MANAGER), requireSchoolManagerAs
       const [dup] = await pool.query('SELECT id FROM teachers WHERE tid = ?', [tid]);
       if (dup.length) return res.status(409).json({ success: false, message: 'Teacher ID already exists.' });
 
-      const [result] = await pool.query(
+      const connection = await pool.getConnection();
+      let result;
+      let credentials;
+      try {
+        await connection.beginTransaction();
+        [result] = await connection.query(
         `INSERT INTO teachers (tid, name, gender, dob, phone, email, qualification,
           department_id, school_id, subjects, position, type, salary, experience, joining, status, semester1_score, semester2_score)
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -89,8 +104,28 @@ router.post('/', authenticate, authorize(ADMIN, MANAGER), requireSchoolManagerAs
          JSON.stringify(subjects || []), position || null, type || 'Permanent',
          salary || 0, experience || 0, joining || null, status || 'Active',
          semester1_score || 0, semester2_score || 0]
-      );
-      return res.status(201).json({ success: true, message: 'Teacher added.', id: result.insertId });
+        );
+        credentials = await issueEmployeeCredentials(
+          connection,
+          'teacher',
+          result.insertId,
+          name
+        );
+        await connection.commit();
+      } catch (error) {
+        await connection.rollback();
+        throw error;
+      } finally {
+        connection.release();
+      }
+      res.set('Cache-Control', 'no-store');
+      return res.status(201).json({
+        success: true,
+        message: 'Teacher added.',
+        id: result.insertId,
+        username: credentials.username,
+        temporary_password: credentials.temporaryPassword,
+      });
     } catch (err) {
       const { status, message } = dbError(err);
       return res.status(status).json({ success: false, message });

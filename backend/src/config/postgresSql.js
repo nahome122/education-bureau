@@ -80,7 +80,7 @@ const toPostgresSql = (sql) => {
 
   if (/^\s*INSERT\s+INTO\b/i.test(query) &&
       !/\bRETURNING\b/i.test(query) &&
-      !/^\s*INSERT\s+INTO\s+employee_transfer_history_clears\b/i.test(query)) {
+      !/^\s*INSERT\s+INTO\s+(?:employee_transfer_history_clears|account_usernames)\b/i.test(query)) {
     query = query.replace(/;\s*$/, '') + ' RETURNING id';
   }
   return query;

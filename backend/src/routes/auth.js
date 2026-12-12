@@ -3,19 +3,46 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { body } = require('express-validator');
 const { pool, dbError } = require('../config/database');
+const { isKnownDefaultPassword } = require('../utils/defaultCredentials');
 const { jwtSecret } = require('../config/jwtSecret');
 const { authenticate } = require('../middleware/auth');
+const createDatabaseRateLimiter = require('../middleware/databaseRateLimiter');
 const validate = require('../middleware/validate');
+const { employeeTables } = require('../utils/employeeCredentials');
+const {
+  normalizeAccountUsername,
+  reserveAccountUsername,
+} = require('../utils/accountUsernames');
 
 const normalizeUsername = (value = '') => (value || '').trim().toLowerCase();
-
-const makeEmployeeUsername = (name = '') => {
-  const parts = (name || '').trim().toLowerCase().split(/\s+/);
-  if (parts.length <= 1) return parts[0] || '';
-  return `${parts[0]}.${parts[parts.length - 1]}`;
-};
-
-const getEmployeeDefaultPassword = () => process.env.EMPLOYEE_DEFAULT_PASSWORD || 'Employee@123';
+const loginRateLimit = createDatabaseRateLimiter(pool, jwtSecret, {
+  windowMs: 15 * 60 * 1000,
+  buckets: (req, ip) => {
+    const username = normalizeUsername(String(req.body?.username || '').slice(0, 80)) || 'missing';
+    return [
+      { key: `login:ip:${ip}`, limit: 20 },
+      { key: `login:ip-username:${ip}:${username}`, limit: 5 },
+    ];
+  },
+});
+const passwordChangeRateLimit = createDatabaseRateLimiter(pool, jwtSecret, {
+  windowMs: 15 * 60 * 1000,
+  buckets: (req, ip) => [{
+    key: `password-change:${req.user?.user_source === 'employee'
+      ? `${req.user.employee_type}:${req.user.employee_id}`
+      : `system:${req.user?.id}`}:${ip}`,
+    limit: 5,
+  }],
+});
+const usernameChangeRateLimit = createDatabaseRateLimiter(pool, jwtSecret, {
+  windowMs: 60 * 60 * 1000,
+  buckets: (req, ip) => [{
+    key: `username-change:${req.user?.user_source === 'employee'
+      ? `${req.user.employee_type}:${req.user.employee_id}`
+      : `system:${req.user?.id}`}:${ip}`,
+    limit: 3,
+  }],
+});
 
 const parsePermissionMatrix = (matrix) => {
   if (matrix == null || typeof matrix === 'object') return matrix;
@@ -38,6 +65,7 @@ const buildEmployeeAuthUser = (employee, username) => ({
   employee_type: employee.type,
   employee_id: employee.id,
   employee_code: employee.emp_code,
+  must_change_password: Boolean(employee.must_change_password),
   user_source: 'employee',
 });
 
@@ -66,6 +94,7 @@ const generateToken = (user) => {
       employee_type: user.employee_type,
       employee_id: user.employee_id,
       employee_code: user.employee_code,
+      must_change_password: Boolean(user.must_change_password),
     },
     jwtSecret,
     { expiresIn: process.env.JWT_EXPIRES_IN || '8h' }
@@ -75,6 +104,7 @@ const generateToken = (user) => {
 // POST /api/auth/login
 router.post(
   '/login',
+  loginRateLimit,
   [
     body('username').trim().notEmpty().withMessage('Username is required.'),
     body('password').notEmpty().withMessage('Password is required.'),
@@ -103,43 +133,40 @@ router.post(
       let authMode = 'system';
 
       if (!user) {
-        // 2. Try employee accounts (teachers + staff)
-        //    Match against custom_username first, then fall back to name-derived username
+        // 2. Find an employee by the username stored with their credential.
         const [teacherRows] = await pool.query(
           `SELECT t.id, t.tid AS emp_code, t.name, t.email, t.phone, t.status,
-                  t.school_id, t.custom_username, s.name AS school_name
+                  t.school_id, c.username AS custom_username, c.password_hash,
+                  c.must_change_password, s.name AS school_name
            FROM teachers t
-           LEFT JOIN schools s ON s.id = t.school_id`
+           LEFT JOIN employee_credentials c ON c.teacher_id = t.id
+           LEFT JOIN schools s ON s.id = t.school_id
+           WHERE LOWER(c.username) = LOWER(?)`,
+          [normalizedUsername]
         );
         const [staffRows] = await pool.query(
           `SELECT t.id, t.sid AS emp_code, t.name, t.email, t.phone, t.status,
-                  t.school_id, t.custom_username, s.name AS school_name
+                  t.school_id, c.username AS custom_username, c.password_hash,
+                  c.must_change_password, s.name AS school_name
            FROM staff t
-           LEFT JOIN schools s ON s.id = t.school_id`
+           LEFT JOIN employee_credentials c ON c.staff_id = t.id
+           LEFT JOIN schools s ON s.id = t.school_id
+           WHERE LOWER(c.username) = LOWER(?)`,
+          [normalizedUsername]
         );
 
-        const allEmployees = [
-          ...teacherRows.map((row) => ({ ...row, type: 'teacher' })),
-          ...staffRows.map((row)   => ({ ...row, type: 'staff'   })),
-        ];
-
-        // Priority 1: match custom_username (set by the user themselves)
-        let employee = allEmployees.find(
-          (row) => row.custom_username &&
-                   normalizeUsername(row.custom_username) === normalizedUsername
-        );
-
-        // Priority 2: fall back to auto-derived first.last username
-        if (!employee) {
-          employee = allEmployees.find(
-            (row) => normalizeUsername(makeEmployeeUsername(row.name)) === normalizedUsername
-          );
-        }
+        const employee = teacherRows[0]
+          ? { ...teacherRows[0], type: 'teacher' }
+          : staffRows[0]
+            ? { ...staffRows[0], type: 'staff' }
+            : null;
 
         if (employee) {
           authMode = 'employee';
-          // Always use the submitted username so the token reflects what they typed
-          user = buildEmployeeAuthUser(employee, normalizedUsername);
+          user = {
+            ...buildEmployeeAuthUser(employee, employee.custom_username),
+            password_hash: employee.password_hash,
+          };
         }
       }
 
@@ -168,7 +195,7 @@ router.post(
 
       let valid = false;
       if (authMode === 'employee') {
-        valid = password === getEmployeeDefaultPassword();
+        valid = Boolean(user.password_hash) && await bcrypt.compare(password, user.password_hash);
       } else {
         valid = await bcrypt.compare(password, user.password_hash);
       }
@@ -210,6 +237,7 @@ router.post(
           employee_type: user.employee_type,
           employee_id:   user.employee_id,
           employee_code: user.employee_code,
+          must_change_password: Boolean(user.must_change_password),
           user_source:   user.user_source || 'system',
         },
       });
@@ -238,6 +266,7 @@ router.get('/me', authenticate, (req, res) => {
       school_name: u.school_name,
       permissions: u.permissions,
       permission_matrix: u.permission_matrix || null,
+      must_change_password: Boolean(u.must_change_password),
     },
   });
 });
@@ -255,6 +284,39 @@ router.put(
   async (req, res) => {
     const { full_name, phone, email } = req.body;
     try {
+      if (req.user.user_source === 'employee') {
+        const employee = employeeTables[req.user.employee_type];
+        const [result] = await pool.query(
+          `UPDATE ${employee.table}
+           SET name = ?, phone = ?, email = ?, updated_at = NOW()
+           WHERE id = ? AND status = 'Active'`,
+          [full_name, phone || null, email || null, req.user.employee_id]
+        );
+        if (!result.affectedRows) {
+          return res.status(404).json({ success: false, message: 'Employee record not found.' });
+        }
+
+        const [rows] = await pool.query(
+          `SELECT e.id, e.${employee.codeColumn} AS emp_code, e.name, e.email, e.phone,
+                  e.status, e.school_id, c.username, c.must_change_password,
+                  s.name AS school_name
+           FROM ${employee.table} e
+           JOIN employee_credentials c ON c.${employee.idColumn} = e.id
+           LEFT JOIN schools s ON s.id = e.school_id
+           WHERE e.id = ?`,
+          [req.user.employee_id]
+        );
+        const updated = buildEmployeeAuthUser(
+          { ...rows[0], type: req.user.employee_type },
+          rows[0].username
+        );
+        return res.json({
+          success: true,
+          message: 'Profile updated successfully.',
+          user: updated,
+        });
+      }
+
       await pool.query(
         'UPDATE users SET full_name = ?, phone = ?, email = ?, updated_at = NOW() WHERE id = ?',
         [full_name, phone || null, email || null, req.user.id]
@@ -306,15 +368,54 @@ router.put(
 router.post(
   '/change-password',
   authenticate,
+  passwordChangeRateLimit,
   [
     body('current_password').notEmpty().withMessage('Current password required.'),
     body('new_password')
-      .isLength({ min: 6 }).withMessage('New password must be at least 6 characters.'),
+      .isLength({ min: 8 }).withMessage('New password must be at least 8 characters.'),
+    body('new_password').custom((value) =>
+      typeof value === 'string' && Buffer.byteLength(value, 'utf8') <= 72
+    ).withMessage('New password must be at most 72 UTF-8 bytes.'),
+    body('new_password').custom((value) =>
+      typeof value === 'string' && !isKnownDefaultPassword(value)
+    ).withMessage('Known default passwords cannot be used.'),
   ],
   validate,
   async (req, res) => {
     const { current_password, new_password } = req.body;
+    if (new_password === current_password) {
+      return res.status(422).json({
+        success: false,
+        message: 'New password must be different from the current password.',
+      });
+    }
     try {
+      if (req.user.user_source === 'employee') {
+        const employee = employeeTables[req.user.employee_type];
+        const [[credential]] = await pool.query(
+          `SELECT password_hash FROM employee_credentials WHERE ${employee.idColumn} = ?`,
+          [req.user.employee_id]
+        );
+        if (!credential) {
+          return res.status(404).json({
+            success: false,
+            message: 'Employee credentials are not provisioned. Contact an Administrator.',
+          });
+        }
+        const valid = await bcrypt.compare(current_password, credential.password_hash);
+        if (!valid) {
+          return res.status(400).json({ success: false, message: 'Current password is incorrect.' });
+        }
+        const hash = await bcrypt.hash(new_password, 12);
+        await pool.query(
+          `UPDATE employee_credentials
+           SET password_hash = ?, must_change_password = FALSE, updated_at = NOW()
+           WHERE ${employee.idColumn} = ?`,
+          [hash, req.user.employee_id]
+        );
+        return res.json({ success: true, message: 'Password changed successfully.' });
+      }
+
       const [rows] = await pool.query('SELECT password_hash FROM users WHERE id = ?', [req.user.id]);
       if (!rows.length) return res.status(404).json({ success: false, message: 'User not found.' });
 
@@ -322,7 +423,10 @@ router.post(
       if (!valid) return res.status(400).json({ success: false, message: 'Current password is incorrect.' });
 
       const hash = await bcrypt.hash(new_password, 12);
-      await pool.query('UPDATE users SET password_hash = ? WHERE id = ?', [hash, req.user.id]);
+      await pool.query(
+        'UPDATE users SET password_hash = ?, must_change_password = FALSE WHERE id = ?',
+        [hash, req.user.id]
+      );
 
       return res.json({ success: true, message: 'Password changed successfully.' });
     } catch (err) {
@@ -336,69 +440,75 @@ router.post(
 router.put(
   '/username',
   authenticate,
+  usernameChangeRateLimit,
   [
     body('new_username')
       .trim()
-      .isLength({ min: 3 }).withMessage('Username must be at least 3 characters.'),
+      .isLength({ min: 3, max: 80 }).withMessage('Username must be 3 to 80 characters.'),
   ],
   validate,
   async (req, res) => {
     const { new_username } = req.body;
-    const trimmed = new_username.trim().toLowerCase();
+    const trimmed = normalizeAccountUsername(new_username);
 
     try {
-      // ── Employee account (Teacher / Staff) ──────────────────────────────
-      // Employees are not in the users table; their custom username is stored
-      // in the teachers / staff table as custom_username.
       if (req.user.user_source === 'employee') {
-        const empType = req.user.employee_type; // 'teacher' | 'staff'
-        const empId   = req.user.employee_id;
-
-        if (!empType || empId == null) {
+        const empType = req.user.employee_type;
+        const empId = req.user.employee_id;
+        if (!empType || !empId || !employeeTables[empType]) {
           return res.status(400).json({ success: false, message: 'Cannot identify employee account.' });
         }
-
-        const table = empType === 'teacher' ? 'teachers' : 'staff';
-
-        // Check uniqueness across both tables (custom_username + derived names)
-        const [tDup] = await pool.query(
-          'SELECT id FROM teachers WHERE LOWER(custom_username) = ? AND id != ?',
-          [trimmed, empType === 'teacher' ? empId : -1]
-        );
-        const [sDup] = await pool.query(
-          'SELECT id FROM staff WHERE LOWER(custom_username) = ? AND id != ?',
-          [trimmed, empType === 'staff' ? empId : -1]
-        );
-        // Also make sure it doesn't clash with a system user username
-        const [uDup] = await pool.query(
-          'SELECT id FROM users WHERE LOWER(username) = ?',
-          [trimmed]
-        );
-        if (tDup.length || sDup.length || uDup.length) {
-          return res.status(409).json({ success: false, message: 'Username already taken.' });
+        const employee = employeeTables[empType];
+        const connection = await pool.getConnection();
+        let empRows;
+        try {
+          await connection.beginTransaction();
+          const [[credential]] = await connection.query(
+            `SELECT id FROM employee_credentials WHERE ${employee.idColumn} = ? FOR UPDATE`,
+            [empId]
+          );
+          if (!credential) {
+            await connection.rollback();
+            return res.status(409).json({
+              success: false,
+              message: 'Employee credentials are not provisioned. Contact an Administrator.',
+            });
+          }
+          await reserveAccountUsername(connection, trimmed, empType, Number(empId));
+          await connection.query(
+            `UPDATE employee_credentials SET username = ?, updated_at = NOW()
+             WHERE ${employee.idColumn} = ?`,
+            [trimmed, empId]
+          );
+          await connection.query(
+            `UPDATE ${employee.table} SET custom_username = ? WHERE id = ?`,
+            [trimmed, empId]
+          );
+          [empRows] = await connection.query(
+            `SELECT t.id, t.${employee.codeColumn} AS emp_code, t.name, t.email, t.phone, t.status,
+                    t.school_id, c.username, c.must_change_password, s.name AS school_name
+             FROM ${employee.table} t
+             JOIN employee_credentials c ON c.${employee.idColumn} = t.id
+             LEFT JOIN schools s ON s.id = t.school_id
+             WHERE t.id = ?`,
+            [empId]
+          );
+          if (!empRows.length) {
+            await connection.rollback();
+            return res.status(404).json({ success: false, message: 'Employee record not found.' });
+          }
+          await connection.commit();
+        } catch (error) {
+          await connection.rollback();
+          throw error;
+        } finally {
+          connection.release();
         }
 
-        await pool.query(
-          `UPDATE ${table} SET custom_username = ? WHERE id = ?`,
-          [trimmed, empId]
+        const authUser = buildEmployeeAuthUser(
+          { ...empRows[0], type: empType },
+          empRows[0].username
         );
-
-        // Fetch updated employee row to rebuild the auth user
-        const idCol   = empType === 'teacher' ? 'tid' : 'sid';
-        const [empRows] = await pool.query(
-          `SELECT t.id, t.${idCol} AS emp_code, t.name, t.email, t.phone, t.status,
-                  t.school_id, t.custom_username, s.name AS school_name
-           FROM ${table} t
-           LEFT JOIN schools s ON s.id = t.school_id
-           WHERE t.id = ?`,
-          [empId]
-        );
-        if (!empRows.length) {
-          return res.status(404).json({ success: false, message: 'Employee record not found.' });
-        }
-
-        const emp        = { ...empRows[0], type: empType };
-        const authUser   = buildEmployeeAuthUser(emp, trimmed);
 
         return res.json({
           success: true,
@@ -417,34 +527,40 @@ router.put(
             employee_type: authUser.employee_type,
             employee_id:   authUser.employee_id,
             employee_code: authUser.employee_code,
+            must_change_password: authUser.must_change_password,
             user_source:   'employee',
           },
         });
       }
 
-      // ── System user (Administrator / Manager / etc.) ────────────────────
-      // Check uniqueness in users table
-      const [dup] = await pool.query(
-        'SELECT id FROM users WHERE LOWER(username) = LOWER(?) AND id != ?',
-        [trimmed, req.user.id]
-      );
-      if (dup.length) {
-        return res.status(409).json({ success: false, message: 'Username already taken.' });
+      const connection = await pool.getConnection();
+      let rows;
+      try {
+        await connection.beginTransaction();
+        await reserveAccountUsername(connection, trimmed, 'system', Number(req.user.id));
+        await connection.query('UPDATE users SET username = ? WHERE id = ?', [trimmed, req.user.id]);
+        [rows] = await connection.query(
+          `SELECT u.id, u.full_name, u.username, u.email, u.phone,
+                  u.role_id, u.school_id, u.department_id, u.status,
+                  r.name AS role_name, r.label AS role_label, r.permissions,
+                  s.name AS school_name
+           FROM users u
+           JOIN roles r ON r.id = u.role_id
+           LEFT JOIN schools s ON s.id = u.school_id
+           WHERE u.id = ?`,
+          [req.user.id]
+        );
+        if (!rows.length) {
+          await connection.rollback();
+          return res.status(404).json({ success: false, message: 'User not found.' });
+        }
+        await connection.commit();
+      } catch (error) {
+        await connection.rollback();
+        throw error;
+      } finally {
+        connection.release();
       }
-
-      await pool.query('UPDATE users SET username = ? WHERE id = ?', [trimmed, req.user.id]);
-
-      const [rows] = await pool.query(
-        `SELECT u.id, u.full_name, u.username, u.email, u.phone,
-                u.role_id, u.school_id, u.department_id, u.status,
-                r.name AS role_name, r.label AS role_label, r.permissions,
-                s.name AS school_name
-         FROM users u
-         JOIN roles r ON r.id = u.role_id
-         LEFT JOIN schools s ON s.id = u.school_id
-         WHERE u.id = ?`,
-        [req.user.id]
-      );
 
       const updated = rows[0];
       return res.json({

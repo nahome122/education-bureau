@@ -2,6 +2,8 @@ require('dotenv').config();
 const { Pool, types } = require('pg');
 const { toPostgresSql } = require('./postgresSql');
 const { resolvePostgresSsl } = require('./postgresTls');
+const { getCredentialSchemaGaps, assertProductionSchemaReady } = require('./schemaReadiness');
+const { getPoolConnectionConfig } = require('./postgresConnectionString');
 
 const databaseUrl = process.env.SUPABASE_DB_URL ||
   (process.env.DATABASE_URL && /^postgres(?:ql)?:\/\//i.test(process.env.DATABASE_URL)
@@ -11,6 +13,20 @@ const databaseUrl = process.env.SUPABASE_DB_URL ||
 if (!databaseUrl) {
   throw new Error('Set SUPABASE_DB_URL to a PostgreSQL connection string.');
 }
+
+const ssl = resolvePostgresSsl(
+  process.env.PGSSLMODE,
+  process.env.NODE_ENV,
+  ['preview', 'production'].includes(process.env.VERCEL_ENV)
+    ? process.env.SUPABASE_DB_CA_CERT
+    : undefined
+);
+const poolConnectionConfig = getPoolConnectionConfig(
+  databaseUrl,
+  process.env.VERCEL_ENV,
+  ssl,
+  process.env.VERCEL === '1'
+);
 
 types.setTypeParser(20, (value) => {
   const parsed = Number(value);
@@ -24,11 +40,10 @@ const connectionLimit = Number.isInteger(configuredPoolSize) && configuredPoolSi
   ? configuredPoolSize
   : 2;
 const pgPool = new Pool({
-  connectionString: databaseUrl,
+  ...poolConnectionConfig,
   max: connectionLimit,
   idleTimeoutMillis: 10_000,
   connectionTimeoutMillis: 10_000,
-  ssl: resolvePostgresSsl(process.env.PGSSLMODE, process.env.NODE_ENV),
 });
 
 const adaptResult = (result) => {
@@ -91,14 +106,46 @@ const testConnection = async () => {
       `SELECT table_name FROM information_schema.tables
        WHERE table_schema = current_schema()
          AND table_name = ANY($1::text[])`,
-      [['teachers', 'staff', 'schools', 'users', 'departments']]
+      [[
+        'roles',
+        'teachers',
+        'staff',
+        'schools',
+        'users',
+        'departments',
+        'employee_credentials',
+        'account_usernames',
+        'auth_rate_limit_buckets',
+      ]]
+    );
+    const { rows: columnRows } = await client.query(
+      `SELECT table_name, column_name FROM information_schema.columns
+       WHERE table_schema = current_schema()
+         AND table_name IN (
+           'users', 'employee_credentials', 'account_usernames', 'auth_rate_limit_buckets'
+         )`
     );
     const found = rows.map((row) => row.table_name);
-    const missing = ['teachers', 'staff', 'schools', 'users', 'departments']
+    const missing = [
+      'roles',
+      'teachers',
+      'staff',
+      'schools',
+      'users',
+      'departments',
+      'employee_credentials',
+      'account_usernames',
+      'auth_rate_limit_buckets',
+    ]
       .filter((table) => !found.includes(table));
+    const credentialSchemaGaps = getCredentialSchemaGaps(columnRows);
+    assertProductionSchemaReady(missing, credentialSchemaGaps);
     console.log('✅  Supabase PostgreSQL connected successfully');
-    if (missing.length) {
-      console.warn('⚠️  Missing required tables:', missing.join(', '));
+    if (missing.length || credentialSchemaGaps.length) {
+      console.warn(
+        '⚠️  Missing required schema:',
+        [...missing, ...credentialSchemaGaps].join(', ')
+      );
       console.warn('   Apply supabase/schema.sql in the Supabase SQL Editor.');
     } else {
       console.log('✅  All required tables found');

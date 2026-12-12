@@ -40,14 +40,14 @@ const Attendance = () => {
   const [allAttendance, setAllAttendance] = useState([]);
   const [attendanceLoading, setAttendanceLoading] = useState(false);
 
-  // Load schools (not needed for employee view, but harmless)
+  // Load schools (admin-only dropdown; school-scoped roles operate within their assigned school)
   useEffect(() => {
-    if (!isEmployee) {
+    if (isAdmin) {
       getSchools({ limit: 100 })
         .then(({ data }) => { if (data.success) setSchools(data.data); })
         .catch(() => {});
     }
-  }, [isEmployee]);
+  }, [isAdmin]);
 
   // Fetch attendance — employee only sees their own row
   const fetchEmployees = useCallback(async (overrides = {}) => {

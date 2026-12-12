@@ -15,6 +15,7 @@
 import api from './api';
 import * as mock from './mockApi';
 import supabase from './supabaseStorage';
+import { shouldUseMockFallback } from './apiMode';
 
 const saveSchoolReport = async (endpoint, form) => {
   if (!supabase) {
@@ -82,7 +83,7 @@ let _backendUp = null;
 const MOCK_KEYS = [
   'tsms_schools','tsms_teachers','tsms_staff','tsms_departments',
   'tsms_positions','tsms_transfers','tsms_users','tsms_attendance',
-  'tsms_passwords','tsms_nextId','tsms_permissions','tsms_reset_codes',
+  'tsms_passwords','tsms_nextId','tsms_permissions',
 ];
 
 export const getIsMock = () => _backendUp === false;
@@ -96,11 +97,7 @@ const call = async (realFn, mockFn) => {
     }
     return result;
   } catch (err) {
-    const status = err.response?.status;
-    const isNetworkFailure = !status &&
-      ['ERR_NETWORK', 'ECONNABORTED', 'ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT'].includes(err.code);
-
-    if (isNetworkFailure) {
+    if (shouldUseMockFallback(err, import.meta.env.DEV)) {
       if (_backendUp !== false) {
         _backendUp = false;
         console.warn('⚠️  Backend unreachable — switching to offline mock mode.');
@@ -117,20 +114,6 @@ export const authLogin = (username, password) =>
   call(
     () => api.post('/auth/login', { username, password }),
     () => mock.mockAuthLogin(username, password)
-  );
-
-// API STUB: POST /api/auth/forgot-password
-export const requestPasswordReset = (usernameOrEmail) =>
-  call(
-    () => api.post('/auth/forgot-password', { username_or_email: usernameOrEmail }),
-    () => mock.mockRequestPasswordReset(usernameOrEmail)
-  );
-
-// API STUB: POST /api/auth/confirm-reset
-export const confirmPasswordReset = (code, newPassword) =>
-  call(
-    () => api.post('/auth/confirm-reset', { code, new_password: newPassword }),
-    () => mock.mockConfirmPasswordReset(code, newPassword)
   );
 
 // ─── DASHBOARD ────────────────────────────────────────────────────────────────
@@ -168,6 +151,7 @@ export const deletePosition = (id)    => call(() => api.delete(`/positions/${id}
 
 // ─── TRANSFERS ────────────────────────────────────────────────────────────────
 export const getTransfers         = (p = {}) => call(() => api.get(`/transfers?${qs(p)}`),         () => mock.mockGetTransfers(p));
+export const getTransferSchools   = ()       => call(() => api.get('/transfers/schools'),           () => mock.mockGetSchools({ limit: 200, status: 'Active' }));
 export const createTransfer       = (body)   => call(() => api.post('/transfers', body),            () => mock.mockCreateTransfer(body));
 export const updateTransferStatus = (id, b)  => call(() => api.patch(`/transfers/${id}/status`, b), () => mock.mockUpdateTransferStatus(id, b));
 export const clearTransferHistory = () => call(() => api.delete('/transfers/history'), () => mock.mockClearTransferHistory());
@@ -203,7 +187,12 @@ export const updateUser        = (id, b)  => call(() => api.put(`/users/${id}`, 
 export const deleteUser        = (id)     => call(() => api.delete(`/users/${id}`),                () => mock.mockDeleteUser(id));
 export const setUserStatus     = (id, s)  => call(() => api.patch(`/users/${id}/status`, { status: s }), () => mock.mockSetUserStatus(id, s));
 export const resetUserPassword = (id, pw) => call(() => api.post(`/users/${id}/reset-password`, { new_password: pw }), () => mock.mockResetPassword(id, pw));
-export const updateProfile     = (id, b)  => call(() => api.put(`/users/${id}/profile`, b),        () => mock.mockUpdateProfile(id, b));
+export const resetEmployeePassword = (type, id) =>
+  call(
+    () => api.post(`/employee-credentials/${type}/${id}/reset`),
+    () => mock.mockResetEmployeePassword(type, id)
+  );
+export const updateProfile     = (id, b)  => call(() => api.put('/auth/profile', b),              () => mock.mockUpdateProfile(id, b));
 
 // ─── PERMISSIONS ──────────────────────────────────────────────────────────────
 export const getUserPermissions  = (userId)         =>
@@ -213,10 +202,6 @@ export const saveUserPermissions = (userId, matrix) =>
   call(() => api.put(`/permissions/${userId}`, matrix),  () => mock.mockSaveUserPermissions(userId, matrix));
 
 export const saveMyProfile = (user, body) => {
-  const token = localStorage.getItem('tsms_token') || sessionStorage.getItem('tsms_token');
-  const isEmp     = !!(user?.emp_type && user?.emp_id != null);
-  const isMockSes = !token || token.startsWith('mock-token-');
-  if (isEmp || isMockSes) return mock.mockSaveMyProfile(user, body);
   return call(() => api.put('/auth/profile', body), () => mock.mockSaveMyProfile(user, body));
 };
 
@@ -247,6 +232,13 @@ export const getMyAttendance = (user, p = {}) =>
     () => api.get(`/me/attendance?${qs(p)}`),
     () => mock.mockGetMyAttendance(user, p)
   );
+
+// ─── MAINTENANCE (STAGING PREVIEW ONLY) ──────────────────────────────────────
+export const getStagingE2ECleanupPreview = (p = {}) =>
+  api.get(`/maintenance/staging-e2e-cleanup?${qs(p)}`, { suppressForbiddenToast: true });
+
+export const executeStagingE2ECleanup = (body) =>
+  api.post('/maintenance/staging-e2e-cleanup', body);
 
 // ─── UTIL ─────────────────────────────────────────────────────────────────────
 const clean = (o = {}) => {

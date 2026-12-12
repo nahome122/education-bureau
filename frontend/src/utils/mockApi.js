@@ -22,7 +22,6 @@ const KEYS = {
   attendance:  'tsms_attendance',
   nextId:      'tsms_nextId',
   permissions: 'tsms_permissions',
-  resetCodes:  'tsms_reset_codes',
   transferHistoryClears: 'tsms_transfer_history_clears',
 };
 
@@ -40,11 +39,11 @@ const save = (key, value) => {
 };
 
 // ─── Default password store ──────────────────────────────────────────────────
-const DEFAULT_PASSWORDS = {
+const DEFAULT_PASSWORDS = import.meta.env.DEV ? {
   'belete.guta':     'Employee@123',
   schoolmanager:     'password',
   attendanceofficer: 'password',
-};
+} : {};
 
 // ─── Initialize store from localStorage (or seed data on first run) ──────────
 let schools     = load(KEYS.schools,     mockSchools);
@@ -58,7 +57,6 @@ let passwords   = load(KEYS.passwords,   DEFAULT_PASSWORDS);
 let attendance  = load(KEYS.attendance,  {});
 let _nextId     = load(KEYS.nextId,      1000);
 let permissions = load(KEYS.permissions, {});
-let resetCodes  = load(KEYS.resetCodes,  {});
 let transferHistoryClears = load(KEYS.transferHistoryClears, {});
 
 // Keep stale offline Viewer accounts visible to administrators but never usable.
@@ -130,17 +128,18 @@ const makeUniqueUsername = (name) => {
   return candidate;
 };
 
-// ─── Auto-register credentials for all teachers & staff on startup ───────────
-const EMPLOYEE_DEFAULT_PASSWORD_FN = (firstName) =>
-  `${firstName.toLowerCase()}@123`;
+const generateMockTemporaryPassword = () =>
+  Array.from(globalThis.crypto.getRandomValues(new Uint8Array(24)), (byte) =>
+    byte.toString(16).padStart(2, '0')
+  ).join('');
 
+// ─── Provision development employees with per-account credentials ─────────────
 const _registerEmployeeCredentials = () => {
   let changed = false;
   [...teachers, ...staff].forEach(emp => {
     const username = makeUsername(emp.name);
-    const firstName = emp.name.trim().split(/\s+/)[0];
     if (!passwords[username]) {
-      passwords[username] = EMPLOYEE_DEFAULT_PASSWORD_FN(firstName);
+      passwords[username] = generateMockTemporaryPassword();
       changed = true;
     }
   });
@@ -580,15 +579,10 @@ export const mockCreateTeacher = async (body) => {
   teachers.unshift(rec);
   save(KEYS.teachers, teachers);
 
-  // Auto-generate unique username & default password
-  const username        = makeUniqueUsername(rec.name);
-  const firstName       = rec.name.trim().split(/\s+/)[0];
-  const defaultPassword = EMPLOYEE_DEFAULT_PASSWORD_FN(firstName);
-
-  if (!passwords[username]) {
-    passwords[username] = defaultPassword;
-    save(KEYS.passwords, passwords);
-  }
+  const username = makeUniqueUsername(rec.name);
+  const temporaryPassword = generateMockTemporaryPassword();
+  passwords[username] = temporaryPassword;
+  save(KEYS.passwords, passwords);
 
   if (body.school_id) {
     const si = schools.findIndex(s => s.id === +body.school_id);
@@ -599,7 +593,7 @@ export const mockCreateTeacher = async (body) => {
     message:          'Teacher added.',
     id:               rec.id,
     username,
-    default_password: defaultPassword,
+    temporary_password: temporaryPassword,
   });
 };
 
@@ -680,14 +674,10 @@ export const mockCreateStaff = async (body) => {
   staff.unshift(rec);
   save(KEYS.staff, staff);
 
-  const username        = makeUniqueUsername(rec.name);
-  const firstName       = rec.name.trim().split(/\s+/)[0];
-  const defaultPassword = EMPLOYEE_DEFAULT_PASSWORD_FN(firstName);
-
-  if (!passwords[username]) {
-    passwords[username] = defaultPassword;
-    save(KEYS.passwords, passwords);
-  }
+  const username = makeUniqueUsername(rec.name);
+  const temporaryPassword = generateMockTemporaryPassword();
+  passwords[username] = temporaryPassword;
+  save(KEYS.passwords, passwords);
 
   if (body.school_id) {
     const si = schools.findIndex(s => s.id === +body.school_id);
@@ -698,7 +688,7 @@ export const mockCreateStaff = async (body) => {
     message:          'Staff added.',
     id:               rec.id,
     username,
-    default_password: defaultPassword,
+    temporary_password: temporaryPassword,
   });
 };
 
@@ -748,6 +738,26 @@ export const mockDeleteStaff = async (id) => {
   }
 
   return ok({ message: 'Staff deleted.' });
+};
+
+export const mockResetEmployeePassword = async (employeeType, id) => {
+  const employees = employeeType === 'teacher' ? teachers : employeeType === 'staff' ? staff : null;
+  if (!employees) fail('Invalid employee type.', 422);
+  const employee = employees.find((entry) => entry.id === +id);
+  if (!employee) fail('Employee not found.', 404);
+
+  const username = employee.custom_username || makeUsername(employee.name);
+  const temporaryPassword = generateMockTemporaryPassword();
+  passwords[username] = temporaryPassword;
+  employee.must_change_password = true;
+  save(KEYS.passwords, passwords);
+  save(employeeType === 'teacher' ? KEYS.teachers : KEYS.staff, employees);
+
+  return ok({
+    message: 'Temporary password issued. The employee must change it at next sign-in.',
+    username,
+    temporary_password: temporaryPassword,
+  });
 };
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -822,12 +832,7 @@ export const mockResetPassword = async (id, newPassword) => {
   const u = users.find(u => u.id === +id);
   if (!u) fail('User not found.', 404);
 
-  // If no explicit password supplied, generate firstname@123
-  let pw = newPassword;
-  if (!pw) {
-    const firstName = (u.full_name || '').trim().split(/\s+/)[0].toLowerCase();
-    pw = `${firstName}@123`;
-  }
+  const pw = newPassword || generateMockTemporaryPassword();
   passwords[u.username] = pw;
   save(KEYS.passwords, passwords);
 
@@ -835,7 +840,10 @@ export const mockResetPassword = async (id, newPassword) => {
   const i = users.findIndex(x => x.id === +id);
   if (i !== -1) { users[i].must_change_password = true; save(KEYS.users, users); }
 
-  return ok({ message: 'Password reset. User must change it on next login.', generated_password: pw });
+  return ok({
+    message: 'Password reset. User must change it on next login.',
+    temporary_password: newPassword ? undefined : pw,
+  });
 };
 
 // ─── Permissions ─────────────────────────────────────────────────────────────
@@ -1037,68 +1045,6 @@ export const mockChangeUsername = async (currentUser, newUsername) => {
   }
 
   return ok({ message: 'Username changed successfully.', user: { ...users[i], permissions: ROLE_PERMS[users[i].role_name] || [] } });
-};
-
-// ═══════════════════════════════════════════════════════════════════════════
-// FORGOT PASSWORD
-// ═══════════════════════════════════════════════════════════════════════════
-
-// API STUB: POST /api/auth/forgot-password
-export const mockRequestPasswordReset = async (usernameOrEmail) => {
-  const val = (usernameOrEmail || '').trim().toLowerCase();
-  if (!val) fail('Username or email is required.');
-
-  // Find in system users
-  let found = users.find(u =>
-    u.username.toLowerCase() === val || u.email.toLowerCase() === val
-  );
-
-  // Find in employees
-  if (!found) {
-    const allEmps = [
-      ...teachers.map(e => ({ ...e, emp_type: 'teacher' })),
-      ...staff.map(e => ({ ...e, emp_type: 'staff' })),
-    ];
-    const emp = allEmps.find(e =>
-      makeUsername(e.name) === val || (e.email || '').toLowerCase() === val
-    );
-    if (emp) found = { username: makeUsername(emp.name), email: emp.email };
-  }
-
-  if (!found) fail('No account found with that username or email.', 404);
-
-  // Generate 6-digit code (in production this is emailed; in mock we return it)
-  const code = String(Math.floor(100000 + Math.random() * 900000));
-  resetCodes[code] = {
-    username: found.username,
-    expires:  Date.now() + 15 * 60 * 1000, // 15 minutes
-  };
-  save(KEYS.resetCodes, resetCodes);
-
-  return ok({
-    message:  'Reset code generated.',
-    // Returned in mock so the dev can test; production would email it
-    mock_code: code,
-  });
-};
-
-// API STUB: POST /api/auth/confirm-reset
-export const mockConfirmPasswordReset = async (code, newPassword) => {
-  const entry = resetCodes[code];
-  if (!entry)               fail('Invalid or expired reset code.', 400);
-  if (Date.now() > entry.expires) fail('Reset code has expired. Please request a new one.', 400);
-  if (!newPassword || newPassword.length < 8) fail('Password must be at least 8 characters.', 400);
-
-  passwords[entry.username] = newPassword;
-  save(KEYS.passwords, passwords);
-  delete resetCodes[code];
-  save(KEYS.resetCodes, resetCodes);
-
-  // Clear must_change_password flag
-  const ui = users.findIndex(u => u.username === entry.username);
-  if (ui !== -1) { users[ui].must_change_password = false; save(KEYS.users, users); }
-
-  return ok({ message: 'Password reset successfully. You can now log in.' });
 };
 
 // ═══════════════════════════════════════════════════════════════════════════

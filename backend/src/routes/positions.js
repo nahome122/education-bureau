@@ -1,19 +1,16 @@
 const router = require('express').Router();
 const { pool, dbError } = require('../config/database');
 const { authenticate, authorize } = require('../middleware/auth');
-const { requireSchoolManagerAssignment, schoolIdForRequest } = require('../middleware/schoolScope');
 
 const ADMIN = 'Administrator';
 
-router.get('/', authenticate, requireSchoolManagerAssignment, async (req, res) => {
+router.get('/', authenticate, authorize(ADMIN), async (req, res) => {
   try {
-    const assignedSchool = schoolIdForRequest(req);
     const [rows] = await pool.query(
       `SELECT p.*, d.name AS department_name FROM positions p
        LEFT JOIN departments d ON d.id = p.department_id
-       ${assignedSchool ? 'WHERE d.school_id = ? OR d.school_id IS NULL' : ''}
        ORDER BY p.title`,
-      assignedSchool ? [assignedSchool] : []
+      []
     );
     return res.json({ success: true, data: rows });
   } catch (err) {

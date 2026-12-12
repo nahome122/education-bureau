@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { MdPersonAdd, MdSearch, MdEdit, MdDelete, MdClose, MdRefresh, MdDownload, MdExpandMore } from 'react-icons/md';
+import { MdPersonAdd, MdSearch, MdEdit, MdDelete, MdClose, MdRefresh, MdDownload, MdExpandMore, MdKey } from 'react-icons/md';
 import toast from 'react-hot-toast';
-import { getTeachers, createTeacher, updateTeacher, deleteTeacher, getSchools, getDepartments } from '../../utils/apiCall';
+import { getTeachers, createTeacher, updateTeacher, deleteTeacher, resetEmployeePassword, getSchools, getDepartments } from '../../utils/apiCall';
 import { useAuth } from '../../context/AuthContext';
 import { exportTeachersExcel } from '../../utils/exportExcel';
 import CredentialsModal from '../../components/CredentialsModal';
@@ -63,9 +63,11 @@ const Teachers = () => {
   useEffect(() => { fetchData(); }, [fetchData]);
 
   useEffect(() => {
-    getSchools({ limit: 100 }).then(({ data }) => { if (data.success) setSchools(data.data); }).catch(() => {});
+    if (isAdmin) {
+      getSchools({ limit: 100 }).then(({ data }) => { if (data.success) setSchools(data.data); }).catch(() => {});
+    }
     getDepartments().then(({ data }) => { if (data.success) setDepartments(data.data); }).catch(() => {});
-  }, []);
+  }, [isAdmin]);
 
   const openAdd  = () => { setEditItem(null); setForm({ ...EMPTY, tid: `TCH${String(Date.now()).slice(-5)}`, ...(scopedSchoolId ? { school_id: String(scopedSchoolId) } : {}) }); setFormErrors({}); setShowModal(true); };
   const openEdit = (t) => {
@@ -100,7 +102,7 @@ const Teachers = () => {
         fetchData();
         // Show credentials modal
         if (data.username) {
-          setCreds({ name: form.name, username: data.username, password: data.default_password });
+          setCreds({ name: form.name, username: data.username, password: data.temporary_password || data.default_password });
         } else {
           toast.success('Teacher added.');
         }
@@ -118,6 +120,20 @@ const Teachers = () => {
       fetchData();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to delete.');
+    }
+  };
+
+  const handleResetPassword = async (teacher) => {
+    try {
+      const { data } = await resetEmployeePassword('teacher', teacher.id);
+      setCreds({
+        name: teacher.name,
+        username: data.username,
+        password: data.temporary_password,
+        title: 'Teacher credentials reset',
+      });
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to reset credentials.');
     }
   };
 
@@ -205,6 +221,7 @@ const Teachers = () => {
                       {(canEdit || ownRow) ? (
                         <div className="action-btns">
                           <button className="btn btn-icon" onClick={() => openEdit(t)} title="Edit"><MdEdit /></button>
+                          {canEdit && <button className="btn btn-icon" onClick={() => handleResetPassword(t)} title="Issue temporary password"><MdKey /></button>}
                           <Can module="teachers" action="delete">
                             {canDelete && <button className="btn btn-icon btn-danger-icon" onClick={() => setDeleteId(t.id)} title="Delete"><MdDelete /></button>}
                           </Can>
@@ -227,6 +244,7 @@ const Teachers = () => {
           name={creds.name}
           username={creds.username}
           password={creds.password}
+          title={creds.title}
           onClose={() => setCreds(null)}
         />
       )}

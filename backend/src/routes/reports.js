@@ -1,10 +1,14 @@
 const router = require('express').Router();
 const { pool, dbError } = require('../config/database');
-const { authenticate } = require('../middleware/auth');
+const { authenticate, authorize } = require('../middleware/auth');
 const { requireSchoolManagerAssignment, schoolIdForRequest } = require('../middleware/schoolScope');
 
+const ADMIN = 'Administrator';
+const MANAGER = 'SchoolManager';
+const OFFICER = 'AttendanceOfficer';
+
 // GET /api/reports/dashboard
-router.get('/dashboard', authenticate, requireSchoolManagerAssignment, async (req, res) => {
+router.get('/dashboard', authenticate, authorize(ADMIN, MANAGER, OFFICER), requireSchoolManagerAssignment, async (req, res) => {
   try {
     const today = new Date().toISOString().split('T')[0];
     const assignedSchool = schoolIdForRequest(req);
@@ -129,7 +133,7 @@ router.get('/dashboard', authenticate, requireSchoolManagerAssignment, async (re
 });
 
 // GET /api/reports/attendance?from=&to=&school_id=
-router.get('/attendance', authenticate, requireSchoolManagerAssignment, async (req, res) => {
+router.get('/attendance', authenticate, authorize(ADMIN, MANAGER, OFFICER), requireSchoolManagerAssignment, async (req, res) => {
   try {
     const from   = req.query.from   || new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().split('T')[0];
     const to     = req.query.to     || new Date().toISOString().split('T')[0];

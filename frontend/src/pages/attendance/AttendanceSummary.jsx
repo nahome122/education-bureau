@@ -1,17 +1,43 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { MdBarChart, MdCalendarToday, MdRefresh, MdDownload } from 'react-icons/md';
 import toast from 'react-hot-toast';
 import { getAttendance } from '../../utils/apiCall';
 import './AttendanceSummary.css';
 
 const STATUSES = ['Present', 'Absent', 'Late', 'On Leave'];
+
+const buildMonthlyStats = (records) => {
+  const monthly = {};
+  for (let month = 0; month < 12; month++) {
+    monthly[month] = {
+      'Present': 0,
+      'Absent': 0,
+      'Late': 0,
+      'On Leave': 0,
+    };
+  }
+
+  records.forEach(record => {
+    if (record.date) {
+      const d = new Date(record.date);
+      const month = d.getMonth();
+      const status = record.att_status || 'Absent';
+      if (monthly[month] && Object.hasOwn(monthly[month], status)) {
+        monthly[month][status]++;
+      }
+    }
+  });
+
+  return monthly;
+};
+
 const AttendanceSummary = () => {
   const [year, setYear] = useState(new Date().getFullYear());
   const [loading, setLoading] = useState(false);
   const [monthlyData, setMonthlyData] = useState({});
 
   // Fetch attendance records for the entire year
-  const fetchYearAttendance = async () => {
+  const fetchYearAttendance = useCallback(async () => {
     setLoading(true);
     try {
       // We'll fetch month by month and aggregate
@@ -34,42 +60,17 @@ const AttendanceSummary = () => {
         }
       }
 
-      calculateMonthlyStats(allRecords);
+      setMonthlyData(buildMonthlyStats(allRecords));
     } catch (err) {
       toast.error('Failed to load attendance data.');
       console.error(err);
     }
     setLoading(false);
-  };
-
-  const calculateMonthlyStats = (records) => {
-    const monthly = {};
-    for (let month = 0; month < 12; month++) {
-      monthly[month] = {
-        'Present': 0,
-        'Absent': 0,
-        'Late': 0,
-        'On Leave': 0,
-      };
-    }
-
-    records.forEach(record => {
-      if (record.date) {
-        const d = new Date(record.date);
-        const month = d.getMonth();
-        const status = record.att_status || 'Absent';
-        if (monthly[month] && monthly[month].hasOwnProperty(status)) {
-          monthly[month][status]++;
-        }
-      }
-    });
-
-    setMonthlyData(monthly);
-  };
+  }, [year]);
 
   useEffect(() => {
     fetchYearAttendance();
-  }, [year]);
+  }, [fetchYearAttendance]);
 
   // Calculate yearly statistics
   const yearlyStats = useMemo(() => {

@@ -133,7 +133,7 @@ const Users = () => {
     }
     if (!editUser) {
       if (!form.password)                                    e.password         = 'Password is required.';
-      else if (form.password.length < 6)                    e.password         = 'Password must be at least 6 characters.';
+      else if (form.password.length < 8)                    e.password         = 'Password must be at least 8 characters.';
       if (form.password !== form.confirm_password)           e.confirm_password = 'Passwords do not match.';
     }
     return e;
@@ -196,7 +196,7 @@ const Users = () => {
 
   /* ── reset password ─────────────────────────────────────── */
   const handleResetPassword = async () => {
-    if (!newPw || newPw.length < 6) { toast.error('Password must be at least 6 characters.'); return; }
+    if (!newPw || newPw.length < 8) { toast.error('Password must be at least 8 characters.'); return; }
     try {
       const { data } = await resetUserPassword(resetTarget.id, newPw);
       toast.success(data.message || `Password reset for "${resetTarget.username}".`);
@@ -205,11 +205,11 @@ const Users = () => {
     } catch (err) { toast.error(err.response?.data?.message || 'Failed.'); }
   };
 
-  /* ── reset to default (firstname@123) ─────────────────── */
+  /* ── issue temporary password ──────────────────────────── */
   const handleResetToDefault = async (u) => {
     try {
       const { data } = await resetUserPassword(u.id, null);
-      toast.success(`Password reset to default (${data.generated_password}). User must change on next login.`, { duration: 6000 });
+      toast.success(`Temporary password: ${data.temporary_password}. User must change it at next sign-in.`, { duration: 8000 });
       fetchUsers();
     } catch (err) { toast.error(err.response?.data?.message || 'Failed.'); }
   };
@@ -429,7 +429,7 @@ const Users = () => {
                       <input
                         type={showPw ? 'text' : 'password'}
                         className={`form-control ${errors.password ? 'error' : ''}`}
-                        value={form.password} onChange={setF('password')} placeholder="Min. 6 characters" />
+                        value={form.password} onChange={setF('password')} placeholder="Min. 8 characters" />
                       <button type="button" className="pw-eye-btn" onClick={() => setShowPw(s => !s)}>
                         {showPw ? <MdVisibilityOff /> : <MdVisibility />}
                       </button>
@@ -521,7 +521,7 @@ const Users = () => {
                     className="form-control"
                     value={newPw}
                     onChange={e => setNewPw(e.target.value)}
-                    placeholder="Min. 6 characters"
+                    placeholder="Min. 8 characters"
                     autoFocus
                   />
                   <button type="button" className="pw-eye-btn" onClick={() => setShowNewPw(s => !s)}>
@@ -536,7 +536,7 @@ const Users = () => {
                   onClick={() => handleResetToDefault(resetTarget)}
                   type="button"
                 >
-                  <MdKey /> Reset to default (firstname@123)
+                  <MdKey /> Issue temporary password
                 </button>
               </div>
             </div>

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { MdDeleteSweep, MdRefresh, MdSend, MdSwapHoriz } from 'react-icons/md';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
-import { clearMyTransferHistory, createMyTransfer, getMyTransfers, getSchools } from '../../utils/apiCall';
+import { clearMyTransferHistory, createMyTransfer, getMyTransfers, getTransferSchools } from '../../utils/apiCall';
 import './MyTransfer.css';
 
 const MyTransfer = () => {
@@ -22,7 +22,7 @@ const MyTransfer = () => {
     try {
       const [{ data: requestData }, { data: schoolData }] = await Promise.all([
         getMyTransfers(user, { limit: 100 }),
-        getSchools({ limit: 200, status: 'Active' }),
+        getTransferSchools(),
       ]);
       setRequests(requestData.data || []);
       if (requestData.currentSchool &&

@@ -1,6 +1,12 @@
 const { pool } = require('../config/database');
 
 const requireSchoolManagerAssignment = async (req, res, next) => {
+  if (['Teacher', 'Staff'].includes(req.user?.role_name)) {
+    return res.status(403).json({
+      success: false,
+      message: 'Employee accounts cannot access school-wide data.',
+    });
+  }
   if (req.user?.role_name === 'AttendanceOfficer') {
     if (!req.user.school_id) {
       return res.status(403).json({

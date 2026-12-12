@@ -10,6 +10,19 @@ const employeeTable = (type) => {
   return null;
 };
 
+// GET /api/transfers/schools — active school names/IDs for employee transfer requests
+router.get('/schools', authenticate, async (req, res) => {
+  try {
+    const [rows] = await pool.query(
+      `SELECT id, name FROM schools WHERE status = 'Active' ORDER BY name ASC`
+    );
+    return res.json({ success: true, data: rows });
+  } catch (err) {
+    const { status, message } = dbError(err);
+    return res.status(status).json({ success: false, message });
+  }
+});
+
 // GET /api/transfers
 router.get('/', authenticate, async (req, res) => {
   const isEmployee = req.user.user_source === 'employee';

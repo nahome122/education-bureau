@@ -28,3 +28,12 @@ test('does not add an ID return to the composite-key history marker table', () =
     'INSERT INTO employee_transfer_history_clears VALUES ($1, $2, $3);'
   );
 });
+
+test('does not add an ID return to username registry inserts', () => {
+  assert.equal(
+    toPostgresSql(
+      'INSERT INTO account_usernames (username_normalized, teacher_id) VALUES (?, ?)'
+    ),
+    'INSERT INTO account_usernames (username_normalized, teacher_id) VALUES ($1, $2)'
+  );
+});

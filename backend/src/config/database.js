@@ -11,6 +11,10 @@ const postgresUrl = process.env.SUPABASE_DB_URL ||
     ? process.env.DATABASE_URL
     : null);
 
+if (!postgresUrl && process.env.NODE_ENV === 'production') {
+  throw new Error('Production requires SUPABASE_DB_URL or a PostgreSQL DATABASE_URL.');
+}
+
 if (postgresUrl) {
   module.exports = require('./postgres');
 } else {
@@ -145,13 +149,26 @@ const testConnection = async () => {
     await conn.query('SELECT 1');
     const [tables] = await conn.query(
       `SELECT TABLE_NAME FROM information_schema.TABLES
-       WHERE TABLE_SCHEMA = ? AND TABLE_NAME IN ('teachers','staff','schools','users','departments')`,
+       WHERE TABLE_SCHEMA = ? AND TABLE_NAME IN (
+         'roles','teachers','staff','schools','users','departments',
+         'employee_credentials','account_usernames','auth_rate_limit_buckets'
+       )`,
       [dbConfig.database]
     );
     conn.release();
 
     const found = tables.map(r => r.TABLE_NAME);
-    const missing = ['teachers','staff','schools','users','departments'].filter(t => !found.includes(t));
+    const missing = [
+      'roles',
+      'teachers',
+      'staff',
+      'schools',
+      'users',
+      'departments',
+      'employee_credentials',
+      'account_usernames',
+      'auth_rate_limit_buckets',
+    ].filter(t => !found.includes(t));
 
     console.log('✅  MySQL connected successfully');
     console.log(`   host: ${dbConfig.host} | db: ${dbConfig.database}`);
