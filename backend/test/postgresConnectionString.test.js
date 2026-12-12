@@ -139,3 +139,25 @@ test('Production pool TLS options override SSL modes from the connection URI', (
   assert.equal(defaultTlsConfig.ssl, true);
   assert.equal(new Client(defaultTlsConfig).connectionParameters.ssl, true);
 });
+
+test('handles quoted/trimmed URIs, encoded passwords, and rejects malformed URIs without leaking secrets', () => {
+  const ssl = { ca: 'prod-root-certificate', rejectUnauthorized: true };
+  const quotedWithEncodedPw = '  "postgresql://postgres.itqaukmshfcafrunpbjl:p%40ss%23word%2F1%3F@aws-1-eu-west-1.pooler.supabase.com:6543/postgres"  \n';
+  const parsed = getPoolConnectionConfig(quotedWithEncodedPw, 'production', ssl, true);
+  assert.equal(parsed.host, 'aws-1-eu-west-1.pooler.supabase.com');
+  assert.equal(parsed.password, 'p@ss#word/1?');
+  assert.equal(parsed.ssl, ssl);
+
+  const secretToken = 'UNENCODED_SECRET_VALUE';
+  assert.throws(
+    () => getPoolConnectionConfig(
+      `postgresql://postgres.proj:${secretToken}@bad host:6543/postgres`,
+      'production',
+      ssl,
+      true
+    ),
+    (err) => err instanceof Error &&
+      err.message === 'Invalid PostgreSQL connection configuration.' &&
+      !err.message.includes(secretToken)
+  );
+});
